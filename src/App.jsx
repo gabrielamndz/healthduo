@@ -33,19 +33,16 @@ import {
   Heart,
   Coffee,
   Camera,
-  Clock,
 } from 'lucide-react';
 import { auth, db } from './firebase';
 import {
   getTodayKey,
   getDaysAgoKey,
   formatNiceToday,
-  formatHoursRemaining,
 } from './utils/dates';
 import {
   CORE_HABITS,
   DEFAULT_GOALS,
-  ENERGY_LEVELS,
   getEnergyMeta,
   isHabitDone,
   calculateDayScore,
@@ -106,7 +103,6 @@ export default function App() {
     return Number(localStorage.getItem('hd_last_seen_feed') || 0);
   });
 
-  // Auto-actualizar todayKey al cambiar de día (evita bug de fecha congelada en PWA de iPhone)
   const [todayKey, setTodayKey] = useState(() => getTodayKey());
   useEffect(() => {
     const refreshDate = () => {
@@ -129,7 +125,6 @@ export default function App() {
     setTimeout(() => setToast(''), 3000);
   };
 
-  // 1. Verificar sesión guardada con Firebase Auth
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
@@ -138,7 +133,6 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // 2. Escuchar mi perfil en tiempo real
   useEffect(() => {
     if (!user) {
       setMyProfile(null);
@@ -154,7 +148,6 @@ export default function App() {
     return () => unsub();
   }, [user]);
 
-  // 3. Detectar mi pareja en tiempo real
   useEffect(() => {
     if (!user) return;
     const q = query(
@@ -178,7 +171,6 @@ export default function App() {
     return (couple.members || []).find((m) => m !== user.uid) || null;
   }, [couple, user]);
 
-  // 4. Escuchar perfil de mi pareja
   useEffect(() => {
     if (!partnerUid) {
       setPartnerProfile(null);
@@ -190,7 +182,6 @@ export default function App() {
     return () => unsub();
   }, [partnerUid]);
 
-  // 5. Escuchar mis registros de los últimos 40 días (racha + heatmap mensual)
   useEffect(() => {
     if (!user) return;
     const q = query(
@@ -207,7 +198,6 @@ export default function App() {
     return () => unsub();
   }, [user, lookbackStartKey]);
 
-  // 6. Escuchar registros de mi pareja de los últimos 40 días
   useEffect(() => {
     if (!partnerUid) {
       setPartnerLogs({});
@@ -227,7 +217,6 @@ export default function App() {
     return () => unsub();
   }, [partnerUid, lookbackStartKey]);
 
-  // 7. Escuchar hábitos personalizados
   useEffect(() => {
     if (!user) return;
     const unsub = onSnapshot(
@@ -273,7 +262,6 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // 8. Escuchar notificaciones, multas y fotos-prueba (24h)
   useEffect(() => {
     if (!couple?.id) {
       setNotifications([]);
@@ -323,7 +311,6 @@ export default function App() {
         if (data.expiresAt && data.expiresAt > now) {
           active.push({ id: d.id, ...data });
         } else if (data.expiresAt && data.expiresAt <= now) {
-          // Limpieza automática de fotos caducadas > 24h
           deleteDoc(doc(db, 'couples', couple.id, 'proofs', d.id)).catch(() => {});
         }
       });
@@ -332,7 +319,6 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // Enviar notificación en app + Push real al iPhone de la pareja
   const pushNotification = async (message, type = 'habit', extra = {}) => {
     if (!couple?.id || !user || !message) return;
     const senderName = myProfile?.firstName || 'Tu pareja';
@@ -369,7 +355,6 @@ export default function App() {
     }
   };
 
-  // Subir foto-prueba efímera (24 horas)
   const savePhotoProof = async (habitId, imageData, caption) => {
     if (!imageData || !couple?.id || !user) return null;
     try {
@@ -391,7 +376,6 @@ export default function App() {
     }
   };
 
-  // Guardar campo de hábito de hoy (con soporte opcional de foto-prueba 24h)
   const updateTodayField = async (
     field,
     value,
@@ -429,7 +413,6 @@ export default function App() {
     }
   };
 
-  // Confesar capricho (type = 'slip' para activar botones Perdonar / Multa)
   const handleSaveSlip = async (nextEatValue, slipText) => {
     await updateTodayField(
       'eat',
@@ -440,7 +423,6 @@ export default function App() {
     );
   };
 
-  // 9. Soporte automático para Atajo de Apple Salud (?pasos=10420)
   useEffect(() => {
     if (!user || !myProfile || shortcutHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -558,7 +540,6 @@ export default function App() {
     localStorage.setItem('hd_last_seen_feed', String(now));
   };
 
-  // Energía diaria (baja / normal / a tope)
   const handleCycleEnergy = async () => {
     if (!user) return;
     const order = ['low', 'normal', 'high'];
@@ -578,7 +559,6 @@ export default function App() {
     showToast(`Energía de hoy: ${meta.emoji} ${meta.label}`);
   };
 
-  // Comodín de día libre (1 por semana)
   const handleToggleRestDay = async () => {
     if (!user) return;
     const currentlyRest = Boolean(todayLog.restDay);
@@ -609,7 +589,6 @@ export default function App() {
     }
   };
 
-  // Apuesta semanal editable
   const handleSaveWeeklyBet = async (text) => {
     if (!couple?.id) return;
     await updateDoc(doc(db, 'couples', couple.id), {
@@ -622,7 +601,6 @@ export default function App() {
     showToast('Apuesta semanal guardada 🏆');
   };
 
-  // Frases de ánimo editables
   const handleSaveCustomCheers = async (list) => {
     if (!couple?.id) return;
     await updateDoc(doc(db, 'couples', couple.id), {
@@ -631,7 +609,6 @@ export default function App() {
     showToast('Frases de ánimo actualizadas');
   };
 
-  // Reacciones rápidas en el feed
   const handleToggleReaction = async (notifId, emoji) => {
     if (!couple?.id || !user) return;
     const notif = notifications.find((n) => n.id === notifId);
@@ -654,7 +631,6 @@ export default function App() {
     });
   };
 
-  // Perdonar capricho o poner multa de +2.000 pasos
   const handleResolveSlip = async (notif, action) => {
     if (!couple?.id || !user || !myProfile) return;
     const byName = myProfile.firstName || 'Tu pareja';
@@ -689,7 +665,6 @@ export default function App() {
     }
   };
 
-  // Enlazar pareja mediante código
   const handleLinkPartner = async (code) => {
     if (!user || !myProfile) {
       return { ok: false, message: 'Espera un momento a que cargue tu perfil.' };
@@ -843,7 +818,8 @@ export default function App() {
   const getCoreStatusText = (id) => {
     if (id === 'eat') {
       const slips = todayLog.eat?.slips?.length || 0;
-      if (todayLog.eat?.done) return slips ? `Cumplido (${slips} capricho)` : 'Día limpio ✓';
+      if (todayLog.eat?.done)
+        return slips ? `Cumplido (${slips} capricho)` : 'Día limpio ✓';
       return slips ? `${slips} capricho hoy` : 'Pendiente hoy';
     }
     if (id === 'sport') {
@@ -863,7 +839,9 @@ export default function App() {
     }
     if (id === 'sleep') {
       if (todayLog.sleep?.done)
-        return todayLog.sleep.hours ? `${todayLog.sleep.hours}h dormidas ✓` : 'Cumplido ✓';
+        return todayLog.sleep.hours
+          ? `${todayLog.sleep.hours}h dormidas ✓`
+          : 'Cumplido ✓';
       return `Meta ${myGoals.sleepBedtime}`;
     }
     return '';
@@ -878,7 +856,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Cabecera superior con estado de energía diario */}
+        {/* Cabecera superior (botón Animar solo en la pantalla de Pique) */}
         <header className="flex items-center justify-between pt-2 pb-4 gap-2">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E] capitalize">
@@ -905,17 +883,20 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() =>
-                partnerProfile
-                  ? setActiveModal('cheer')
-                  : (setTab('profile'), showToast('Enlaza tu cuenta con tu pareja primero'))
-              }
-              className="px-3.5 py-2 rounded-full bg-[#EDD5E2] text-[#1F201D] text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-transform"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#8C5374]" />
-              Animar
-            </button>
+            {tab === 'feed' && (
+              <button
+                onClick={() =>
+                  partnerProfile
+                    ? setActiveModal('cheer')
+                    : (setTab('profile'),
+                      showToast('Enlaza tu cuenta con tu pareja primero'))
+                }
+                className="px-3.5 py-2 rounded-full bg-[#EDD5E2] text-[#1F201D] text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-transform"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#8C5374]" />
+                Animar
+              </button>
+            )}
             <button
               onClick={openFeedTab}
               className="relative w-9 h-9 rounded-full bg-white border border-[#E6DFD3] flex items-center justify-center"
@@ -972,7 +953,6 @@ export default function App() {
               onOpenBet={() => setTab('week')}
             />
 
-            {/* Tira rápida de fotos-prueba (24h) si hay alguna hoy */}
             {proofs.length > 0 && (
               <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                 {proofs.slice(0, 6).map((proof) => (
@@ -1001,7 +981,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Grid de hábitos */}
             <div>
               <div className="flex items-center justify-between px-1 mb-2.5">
                 <h2 className="text-sm font-extrabold text-[#1F201D]">

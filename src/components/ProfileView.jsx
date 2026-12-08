@@ -12,6 +12,8 @@ import {
   Send,
   Loader2,
   Calendar,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   CORE_HABITS,
@@ -35,9 +37,19 @@ export default function ProfileView({
   const [linkMsg, setLinkMsg] = useState({ type: '', text: '' });
   const [copied, setCopied] = useState(false);
 
+  const hasPush = Boolean(myProfile?.pushSubscription?.endpoint);
+  const partnerHasPush = Boolean(partnerProfile?.pushSubscription?.endpoint);
+
   const [pushLoading, setPushLoading] = useState(false);
   const [pushMsg, setPushMsg] = useState({ type: '', text: '' });
   const [testLoading, setTestLoading] = useState(false);
+  const [showPushSettings, setShowPushSettings] = useState(!hasPush);
+
+  useEffect(() => {
+    if (!hasPush) {
+      setShowPushSettings(true);
+    }
+  }, [hasPush]);
 
   const goals = myProfile?.goals || DEFAULT_GOALS;
   const [stepsGoal, setStepsGoal] = useState(goals.stepsGoal || 10000);
@@ -127,7 +139,8 @@ export default function ProfileView({
       type: res.ok ? 'ok' : 'err',
       text: res.ok
         ? 'Aviso de prueba enviado. Debería saltarte en el iPhone ahora mismo.'
-        : res.error || 'No se pudo enviar el aviso de prueba. Pulsa "Reactivar" primero.',
+        : res.error ||
+          'No se pudo enviar el aviso de prueba. Pulsa "Reactivar" primero.',
     });
     setTestLoading(false);
   };
@@ -145,13 +158,11 @@ export default function ProfileView({
     setTimeout(() => setSavedToast(false), 2200);
   };
 
-  const hasPush = Boolean(myProfile?.pushSubscription?.endpoint);
-  const partnerHasPush = Boolean(partnerProfile?.pushSubscription?.endpoint);
   const allHabitsForFreq = [...CORE_HABITS, ...myCustomHabits];
 
   return (
     <div className="space-y-4 pb-28">
-      {/* Datos de cuenta */}
+      {/* 1. Datos de cuenta */}
       <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] flex items-center gap-4">
         <div className="w-14 h-14 rounded-2xl bg-[#1F201D] text-white font-extrabold text-xl flex items-center justify-center shrink-0">
           {(myProfile?.firstName?.[0] || 'H').toUpperCase()}
@@ -165,91 +176,7 @@ export default function ProfileView({
         </div>
       </div>
 
-      {/* Notificaciones Push en iPhone */}
-      <div className="bg-[#DCE4EC]/65 rounded-[28px] p-5 border border-[#CBD8E4] space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            {hasPush ? (
-              <BellRing className="w-4 h-4 text-[#4F6E8E]" />
-            ) : (
-              <Bell className="w-4 h-4 text-[#4F6E8E]" />
-            )}
-            <h3 className="text-sm font-extrabold text-[#1F201D]">
-              Notificaciones en el móvil
-            </h3>
-          </div>
-          <span
-            className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-              hasPush
-                ? 'bg-[#DCE5D8] text-[#3D6A37]'
-                : 'bg-white/80 text-[#7B756C]'
-            }`}
-          >
-            {hasPush ? 'Activas' : 'Desactivadas'}
-          </span>
-        </div>
-
-        <p className="text-xs text-[#4C5C6E] leading-relaxed">
-          Recibe un aviso en la pantalla bloqueada cada vez que tu pareja complete un hábito, confiese un capricho, ponga una multa o te envíe ánimos.
-        </p>
-
-        {partnerProfile && (
-          <p className="text-[11px] font-semibold text-[#4F6E8E]">
-            Estado de {partnerProfile.firstName}:{' '}
-            {partnerHasPush
-              ? 'notificaciones activadas ✓'
-              : 'aún no las ha activado en su móvil'}
-          </p>
-        )}
-
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={handleEnablePush}
-            disabled={pushLoading}
-            className="flex-1 py-3 px-4 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60"
-          >
-            {pushLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <>
-                <Bell className="w-3.5 h-3.5" />
-                {hasPush ? 'Reactivar en este móvil' : 'Activar notificaciones'}
-              </>
-            )}
-          </button>
-
-          {hasPush && (
-            <button
-              type="button"
-              onClick={handleTestPush}
-              disabled={testLoading}
-              className="py-3 px-4 rounded-2xl bg-white text-[#1F201D] border border-[#CBD8E4] text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
-            >
-              {testLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <>
-                  <Send className="w-3.5 h-3.5" />
-                  Probar
-                </>
-              )}
-            </button>
-          )}
-        </div>
-
-        {pushMsg.text && (
-          <p
-            className={`text-xs font-semibold ${
-              pushMsg.type === 'ok' ? 'text-[#3D6A37]' : 'text-[#9E2A2B]'
-            }`}
-          >
-            {pushMsg.text}
-          </p>
-        )}
-      </div>
-
-      {/* Enlace de pareja */}
+      {/* 2. Enlace de pareja */}
       <div className="bg-[#EDD5E2]/55 rounded-[28px] p-5 border border-[#E5C5D6]">
         <div className="flex items-center gap-2 mb-3">
           <Heart className="w-4 h-4 text-[#8C5374]" />
@@ -335,7 +262,7 @@ export default function ProfileView({
         )}
       </div>
 
-      {/* Objetivos personales + Frecuencia semanal por hábito */}
+      {/* 3. Objetivos personales + Frecuencia semanal por hábito */}
       <form
         onSubmit={handleGoalsSubmit}
         className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4"
@@ -458,7 +385,115 @@ export default function ProfileView({
         </button>
       </form>
 
-      {/* Cerrar sesión */}
+      {/* 4. Notificaciones Push (al final y plegable una vez configuradas) */}
+      <div className="bg-[#DCE4EC]/55 rounded-[28px] border border-[#CBD8E4] overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowPushSettings((prev) => !prev)}
+          className="w-full px-5 py-4 flex items-center justify-between gap-2 text-left"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {hasPush ? (
+              <BellRing className="w-4 h-4 text-[#4F6E8E] shrink-0" />
+            ) : (
+              <Bell className="w-4 h-4 text-[#4F6E8E] shrink-0" />
+            )}
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold text-[#1F201D]">
+                Notificaciones en el móvil
+              </h3>
+              {hasPush && !showPushSettings && (
+                <p className="text-[11px] text-[#4C5C6E] truncate">
+                  Configuradas · pulsa para probar o reactivar
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                hasPush
+                  ? 'bg-[#DCE5D8] text-[#3D6A37]'
+                  : 'bg-white/80 text-[#7B756C]'
+              }`}
+            >
+              {hasPush ? 'Activas' : 'Desactivadas'}
+            </span>
+            {showPushSettings ? (
+              <ChevronUp className="w-4 h-4 text-[#4F6E8E]" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-[#4F6E8E]" />
+            )}
+          </div>
+        </button>
+
+        {showPushSettings && (
+          <div className="px-5 pb-5 space-y-3 border-t border-[#CBD8E4]/60 pt-3">
+            <p className="text-xs text-[#4C5C6E] leading-relaxed">
+              Recibe un aviso en la pantalla bloqueada cada vez que tu pareja complete un hábito, confiese un capricho, ponga una multa o te envíe ánimos.
+            </p>
+
+            {partnerProfile && (
+              <p className="text-[11px] font-semibold text-[#4F6E8E]">
+                Estado de {partnerProfile.firstName}:{' '}
+                {partnerHasPush
+                  ? 'notificaciones activadas ✓'
+                  : 'aún no las ha activado en su móvil'}
+              </p>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleEnablePush}
+                disabled={pushLoading}
+                className="flex-1 py-3 px-4 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {pushLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    <Bell className="w-3.5 h-3.5" />
+                    {hasPush
+                      ? 'Reactivar en este móvil'
+                      : 'Activar notificaciones'}
+                  </>
+                )}
+              </button>
+
+              {hasPush && (
+                <button
+                  type="button"
+                  onClick={handleTestPush}
+                  disabled={testLoading}
+                  className="py-3 px-4 rounded-2xl bg-white text-[#1F201D] border border-[#CBD8E4] text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  {testLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <>
+                      <Send className="w-3.5 h-3.5" />
+                      Probar
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {pushMsg.text && (
+              <p
+                className={`text-xs font-semibold ${
+                  pushMsg.type === 'ok' ? 'text-[#3D6A37]' : 'text-[#9E2A2B]'
+                }`}
+              >
+                {pushMsg.text}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 5. Cerrar sesión */}
       <button
         onClick={onLogout}
         className="w-full py-3.5 rounded-2xl bg-white border border-[#E6DFD3] text-[#9E2A2B] text-xs font-bold flex items-center justify-center gap-2"
