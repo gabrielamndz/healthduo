@@ -24,17 +24,17 @@ export const DEFAULT_GOALS = {
 };
 
 export const MEAL_SLOTS = [
-  { id: 'desayuno', label: 'Desayuno', short: 'D', emoji: '🥐' },
-  { id: 'comida', label: 'Comida', short: 'C', emoji: '🥗' },
-  { id: 'merienda', label: 'Merienda', short: 'M', emoji: '🍎' },
-  { id: 'cena', label: 'Cena', short: 'C', emoji: '🍽️' },
+  { id: 'desayuno', label: 'Desayuno', short: 'D', emoji: '🥐', optional: false },
+  { id: 'comida', label: 'Comida', short: 'C', emoji: '🥗', optional: false },
+  { id: 'merienda', label: 'Merienda', short: 'M', emoji: '🍎', optional: true },
+  { id: 'cena', label: 'Cena', short: 'C', emoji: '🍽️', optional: false },
 ];
 
 export const CORE_HABITS = [
   {
     id: 'eat',
     title: 'Comer bien',
-    subtitle: '4 comidas al día',
+    subtitle: '3 comidas + merienda opcional',
     bg: '#DCE5D8',
     accent: '#5B7A56',
     ringColor: '#8FB289',
@@ -123,7 +123,6 @@ export const DEFAULT_CHEER_MESSAGES = [
 
 export const FEED_REACTIONS = ['👏', '👀', '🚩', '💚'];
 
-// Escala de estado de ánimo de 5 niveles inspirada en Insight Timer
 export const MOOD_LEVELS = [
   {
     id: 'awful',
@@ -171,40 +170,55 @@ export function getMoodMeta(id) {
   return MOOD_LEVELS.find((m) => m.id === id) || null;
 }
 
+export function computeEatProgressFromMeals(rawMeals = {}) {
+  const meals = {
+    desayuno: Boolean(rawMeals.desayuno),
+    comida: Boolean(rawMeals.comida),
+    merienda: Boolean(rawMeals.merienda),
+    cena: Boolean(rawMeals.cena),
+  };
+  const coreCount =
+    (meals.desayuno ? 1 : 0) +
+    (meals.comida ? 1 : 0) +
+    (meals.cena ? 1 : 0);
+  const meriendaDone = meals.merienda;
+
+  // Merienda es opcional: sin merienda cuenta sobre 3 (3/3 = 100%);
+  // si se marca merienda cuenta sobre 4 (4/4 = 100%, y 2 principales + merienda = 3/4 = 75%).
+  const total = meriendaDone ? 4 : 3;
+  const count = meriendaDone ? coreCount + 1 : coreCount;
+  const ratio = count / total;
+  const isComplete = coreCount === 3;
+
+  return {
+    meals,
+    count,
+    total,
+    coreCount,
+    meriendaDone,
+    ratio,
+    isComplete,
+  };
+}
+
 export function getEatProgress(log) {
   const eat = log?.eat;
-  const emptyMeals = {
-    desayuno: false,
-    comida: false,
-    merienda: false,
-    cena: false,
-  };
   if (!eat) {
-    return { meals: emptyMeals, count: 0, total: 4, ratio: 0 };
+    return computeEatProgressFromMeals({});
   }
   if (eat.meals && typeof eat.meals === 'object') {
-    const meals = {
-      desayuno: Boolean(eat.meals.desayuno),
-      comida: Boolean(eat.meals.comida),
-      merienda: Boolean(eat.meals.merienda),
-      cena: Boolean(eat.meals.cena),
-    };
-    const count = MEAL_SLOTS.reduce(
-      (acc, m) => acc + (meals[m.id] ? 1 : 0),
-      0
-    );
-    return { meals, count, total: 4, ratio: count / 4 };
+    return computeEatProgressFromMeals(eat.meals);
   }
   // Compatibilidad con registros anteriores (solo boolean done)
   if (eat.done) {
-    return {
-      meals: { desayuno: true, comida: true, merienda: true, cena: true },
-      count: 4,
-      total: 4,
-      ratio: 1,
-    };
+    return computeEatProgressFromMeals({
+      desayuno: true,
+      comida: true,
+      merienda: false,
+      cena: true,
+    });
   }
-  return { meals: emptyMeals, count: 0, total: 4, ratio: 0 };
+  return computeEatProgressFromMeals({});
 }
 
 export function timeStringToMinutes(hhmm) {
@@ -258,7 +272,7 @@ export function isHabitDone(habitId, log, goals = DEFAULT_GOALS, extraStepsFine 
   if (!log) return false;
   switch (habitId) {
     case 'eat':
-      return getEatProgress(log).count === 4;
+      return getEatProgress(log).isComplete;
     case 'sport':
       return Boolean(log.sport?.done);
     case 'steps':
@@ -384,7 +398,6 @@ export function calculateDayScore(
       completedPoints += 1;
       countableTotal += 1;
     } else if (ratio > 0) {
-      // Progreso parcial (ej. 3/4 comidas = 0.75) para que 1 mala comida no hunda el día
       completedPoints += ratio;
       countableTotal += 1;
     } else if (allLogs && dateKey) {
@@ -400,7 +413,6 @@ export function calculateDayScore(
   const denom = countableTotal > 0 ? countableTotal : allHabits.length;
   let rawScore = (completedPoints / denom) * 10;
 
-  // Bonus de pareja (+0.5) si ambos hicieron check-in "Me voy a dormir" antes de su hora objetivo
   let sleepPairBonus = false;
   if (log?.sleep?.checkedInAt && partnerLog?.sleep?.checkedInAt) {
     const myOk = isTimeBeforeOrEqualTarget(
@@ -417,7 +429,6 @@ export function calculateDayScore(
     }
   }
 
-  // Bonus de reto flash (+1.0 por cada reto flash completado ese día)
   let flashBonus = 0;
   if (uid && dateKey && flashChallenges?.length) {
     const won = flashChallenges.filter(
@@ -441,7 +452,6 @@ export function calculateDayScore(
   };
 }
 
-// Correlaciones automáticas calculadas con los datos reales
 export function computeAutoCorrelations({
   myLogs = {},
   partnerLogs = {},
@@ -454,7 +464,6 @@ export function computeAutoCorrelations({
   const insights = [];
   const keys = Object.keys(myLogs).sort();
 
-  // 1. Sueño vs Deporte
   let sleepYesDays = 0;
   let sleepYesSport = 0;
   let sleepNoDays = 0;
@@ -491,7 +500,6 @@ export function computeAutoCorrelations({
     }
   }
 
-  // 2. Estado de ánimo vs Puntuación diaria
   let goodMoodScores = [];
   let lowMoodScores = [];
   for (const k of keys) {
@@ -512,7 +520,6 @@ export function computeAutoCorrelations({
     }
   }
 
-  // 3. Día más flojo de la semana en pareja
   const dayNames = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
   const byDow = Array.from({ length: 7 }, () => ({ sum: 0, count: 0 }));
 
@@ -548,7 +555,6 @@ export function computeAutoCorrelations({
     }
   }
 
-  // 4. Pantalla vs Sueño
   let screenOkSleepOk = 0;
   let screenOkDays = 0;
   for (const k of keys) {

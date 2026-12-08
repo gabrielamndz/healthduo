@@ -182,7 +182,6 @@ export default function App() {
     return () => unsub();
   }, [user]);
 
-  // Asegurar token personal para el Atajo nocturno de Apple Salud (/api/steps)
   useEffect(() => {
     if (!user || !myProfile) return;
     const ensureToken = async () => {
@@ -215,7 +214,6 @@ export default function App() {
     partnerProfile?.pushSubscription,
   ]);
 
-  // Escuchar pasos enviados en segundo plano por el Atajo de iOS al token personal
   useEffect(() => {
     if (!user || !myProfile?.shortcutToken) return;
     const unsub = onSnapshot(
@@ -357,7 +355,6 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // Escuchar notificaciones y hacer reset/limpieza automática cada 24h
   useEffect(() => {
     if (!couple?.id) {
       setRawNotifications([]);
@@ -1355,7 +1352,7 @@ export default function App() {
   const getCoreStatusText = (id) => {
     if (id === 'eat') {
       const slips = activeLog.eat?.slips?.length || 0;
-      const base = `${myEatProg.count}/4 comidas${myEatProg.count === 4 ? ' ✓' : ''}`;
+      const base = `${myEatProg.count}/${myEatProg.total} comidas${myEatProg.isComplete ? ' ✓' : ''}`;
       return slips ? `${base} · ${slips} 🍪` : base;
     }
     if (id === 'sport') {
@@ -1464,7 +1461,6 @@ export default function App() {
 
         {tab === 'today' && (
           <main className="space-y-3.5 pb-28">
-            {/* 1. Estado de ánimo desplegable estilo Insight Timer */}
             <MoodSelector
               selectedMood={activeLog.mood}
               onSelectMood={handleSelectMood}
@@ -1473,7 +1469,6 @@ export default function App() {
               partnerMood={partnerActiveLog.mood}
             />
 
-            {/* 2. Anillo de puntuación */}
             <WellnessRing
               score={myScoreObj.score}
               completed={myScoreObj.completed}
@@ -1494,7 +1489,6 @@ export default function App() {
               onOpenBet={() => setTab('week')}
             />
 
-            {/* 3. Reto Flash 24h activo */}
             {activeIncomingFlash && (
               <div className="bg-[#F6E6A8]/85 border border-[#DFC76C] rounded-3xl p-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -1531,7 +1525,6 @@ export default function App() {
               </div>
             )}
 
-            {/* 4. Tira rápida de Pruebas! (24h) */}
             {proofs.length > 0 && (
               <div className="space-y-1.5">
                 <p className="text-xs font-extrabold text-[#1F201D] px-1">
@@ -1565,7 +1558,6 @@ export default function App() {
               </div>
             )}
 
-            {/* 5. Cabecera de hábitos + Comodín día libre + Semana de regla + Reto flash */}
             <div>
               <div className="flex items-center justify-between px-1 mb-2 gap-1.5">
                 <h2 className="text-sm font-extrabold text-[#1F201D]">
@@ -1684,17 +1676,19 @@ export default function App() {
                           {getCoreStatusText(habit.id)}
                         </p>
 
-                        {/* 4 mini-ticks visuales (D · C · M · C) en Comer bien */}
+                        {/* 4 mini-ticks (D · C · M opcional · C) */}
                         {habit.id === 'eat' && (
                           <div className="flex items-center gap-1 mt-1.5">
                             {MEAL_SLOTS.map((m) => (
                               <span
                                 key={m.id}
-                                title={m.label}
+                                title={m.optional ? `${m.label} (opcional)` : m.label}
                                 className={`w-5 h-5 rounded-full text-[9px] font-extrabold flex items-center justify-center transition-colors ${
                                   myEatProg.meals[m.id]
                                     ? 'bg-[#5B7A56] text-white'
-                                    : 'bg-white/60 text-[#7A8A76]'
+                                    : m.optional
+                                    ? 'bg-white/35 border border-dashed border-[#8EA38A] text-[#7A8A76]'
+                                    : 'bg-white/65 text-[#7A8A76]'
                                 }`}
                               >
                                 {m.short}
@@ -1732,7 +1726,7 @@ export default function App() {
                             />
                             {partnerProfile.firstName}:{' '}
                             {habit.id === 'eat'
-                              ? `${partnerEatProg.count}/4`
+                              ? `${partnerEatProg.count}/${partnerEatProg.total}`
                               : partnerDone
                               ? 'hecho'
                               : 'pendiente'}
@@ -1830,7 +1824,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 6. Micro-nota de 1 línea del día */}
             <form
               onSubmit={handleSaveDayNote}
               className="bg-white/90 rounded-2xl p-2.5 border border-[#EDE7DC] flex items-center gap-2"

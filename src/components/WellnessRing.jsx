@@ -168,7 +168,8 @@ export default function WellnessRing({
             goals,
             seg.id === 'steps' ? todayFineSteps : 0
           );
-          const isPartialEat = seg.id === 'eat' && eatProg.count > 0 && eatProg.count < 4;
+          const isPartialEat =
+            seg.id === 'eat' && eatProg.ratio > 0 && eatProg.ratio < 1;
           return (
             <span
               key={seg.id}
@@ -185,7 +186,7 @@ export default function WellnessRing({
               }
             >
               {isPartialEat
-                ? `Comer ${eatProg.count}/4`
+                ? `Comer ${eatProg.count}/${eatProg.total}`
                 : seg.title.split(' ')[0]}
             </span>
           );

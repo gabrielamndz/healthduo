@@ -29,6 +29,7 @@ import {
   DEFAULT_CHEER_MESSAGES,
   FLASH_CHALLENGE_PRESETS,
   getEatProgress,
+  computeEatProgressFromMeals,
   isTimeBeforeOrEqualTarget,
 } from '../utils/habits';
 import { compressImageToDataUrl } from '../utils/images';
@@ -159,20 +160,28 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
   const [photoData, setPhotoData] = useState(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
-  const count = MEAL_SLOTS.reduce((acc, m) => acc + (meals[m.id] ? 1 : 0), 0);
+  const prog = computeEatProgressFromMeals(meals);
 
   const toggleMeal = (id) => {
     setMeals((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleToggleAll = () => {
-    const allDone = count === 4;
-    setMeals({
-      desayuno: !allDone,
-      comida: !allDone,
-      merienda: !allDone,
-      cena: !allDone,
-    });
+  const handleToggleCoreAll = () => {
+    if (prog.coreCount === 3) {
+      setMeals({
+        desayuno: false,
+        comida: false,
+        merienda: false,
+        cena: false,
+      });
+    } else {
+      setMeals((prev) => ({
+        ...prev,
+        desayuno: true,
+        comida: true,
+        cena: true,
+      }));
+    }
   };
 
   const handleSaveMeals = () => {
@@ -181,19 +190,19 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
     ).map((m) => m.label);
 
     let msg = null;
-    if (photoData && count === 4) {
-      msg = '¡ha completado las 4/4 comidas bien (con prueba 📸)! 🥗✨';
+    if (photoData && prog.isComplete) {
+      msg = `¡ha completado las ${prog.count}/${prog.total} comidas bien (con prueba 📸)! 🥗✨`;
     } else if (photoData) {
-      msg = `ha registrado comidas (${count}/4) con prueba 📸🥗`;
-    } else if (count === 4 && initialProg.count < 4) {
-      msg = '¡ha completado las 4/4 comidas bien! 🥗✨';
+      msg = `ha registrado comidas (${prog.count}/${prog.total}) con prueba 📸🥗`;
+    } else if (prog.isComplete && !initialProg.isComplete) {
+      msg = `¡ha completado las ${prog.count}/${prog.total} comidas bien! 🥗✨`;
     } else if (newlyTicked.length > 0) {
-      msg = `comió bien: ${newlyTicked.join(', ')} (${count}/4) 🥗`;
+      msg = `comió bien: ${newlyTicked.join(', ')} (${prog.count}/${prog.total}) 🥗`;
     }
 
     onSave(
       {
-        done: count === 4,
+        done: prog.isComplete,
         meals,
         slips: existingSlips,
       },
@@ -213,7 +222,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
     const nextSlips = [...existingSlips, { text: clean, time: now }];
     onSaveSlip(
       {
-        done: count === 4,
+        done: prog.isComplete,
         meals,
         slips: nextSlips,
       },
@@ -226,7 +235,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
     const nextSlips = existingSlips.filter((_, i) => i !== idx);
     onSave(
       {
-        done: count === 4,
+        done: prog.isComplete,
         meals,
         slips: nextSlips,
       },
@@ -238,37 +247,42 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
   return (
     <ModalShell
       title="Comer bien"
-      subtitle="Marca cada comida buena por separado (cada una suma 25%)"
+      subtitle="Desayuno, comida y cena (merienda opcional)"
       bg="#DCE5D8"
       onClose={onClose}
     >
-      {/* 4 ticks de comidas */}
+      {/* Comidas del día (merienda opcional) */}
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <p className="text-xs font-extrabold text-[#1F201D]">
-              Comidas de hoy ({count}/4)
+              Comidas de hoy ({prog.count}/{prog.total})
+              {prog.isComplete ? ' · 100% ✓' : ''}
             </p>
             <p className="text-[11px] text-[#8C877E]">
-              Una mala comida no te hunde el día entero
+              Si no meriendas, con 3/3 ya haces el 100%
             </p>
           </div>
           <button
             type="button"
-            onClick={handleToggleAll}
-            className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FAF7F2] border border-[#E6DFD3] text-[#5B7A56]"
+            onClick={handleToggleCoreAll}
+            className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FAF7F2] border border-[#E6DFD3] text-[#5B7A56] shrink-0"
           >
-            {count === 4 ? 'Limpiar' : 'Todas ✓'}
+            {prog.coreCount === 3 ? 'Limpiar' : 'Las 3 ✓'}
           </button>
         </div>
 
-        {/* Barra de progreso de 4 tramos */}
+        {/* Barra de progreso: 3 principales + 1 tramo opcional para merienda */}
         <div className="grid grid-cols-4 gap-1.5 mb-3.5">
           {MEAL_SLOTS.map((m) => (
             <div
               key={m.id}
               className={`h-2 rounded-full transition-colors ${
-                meals[m.id] ? 'bg-[#7FA878]' : 'bg-[#EFEAE0]'
+                meals[m.id]
+                  ? 'bg-[#7FA878]'
+                  : m.optional
+                  ? 'bg-[#FAF7F2] border border-dashed border-[#CFC7B9]'
+                  : 'bg-[#EFEAE0]'
               }`}
             />
           ))}
@@ -285,15 +299,26 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
                 className={`flex items-center justify-between px-3.5 py-3 rounded-2xl border transition-all active:scale-[0.98] ${
                   active
                     ? 'bg-[#DCE5D8] border-[#B6CBB0] text-[#1F201D]'
+                    : m.optional
+                    ? 'bg-[#FAF7F2]/70 border-dashed border-[#D6CEC0] text-[#6F6A61]'
                     : 'bg-[#FAF7F2] border-[#E6DFD3] text-[#5E5951]'
                 }`}
               >
-                <span className="flex items-center gap-2 text-xs font-extrabold">
+                <span className="flex items-center gap-2 text-left">
                   <span className="text-base leading-none">{m.emoji}</span>
-                  {m.label}
+                  <span>
+                    <span className="block text-xs font-extrabold leading-tight">
+                      {m.label}
+                    </span>
+                    {m.optional && (
+                      <span className="block text-[9px] font-bold uppercase tracking-wider text-[#8C877E]">
+                        Opcional
+                      </span>
+                    )}
+                  </span>
                 </span>
                 <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
+                  className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                     active
                       ? 'bg-[#1F201D] text-white'
                       : 'bg-white border border-[#D8D1C5] text-transparent'
@@ -322,8 +347,8 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
       >
         <Check className="w-4 h-4" />
         {photoData
-          ? `Guardar comidas (${count}/4) + prueba 📸`
-          : `Guardar comidas (${count}/4)`}
+          ? `Guardar comidas (${prog.count}/${prog.total}) + prueba 📸`
+          : `Guardar comidas (${prog.count}/${prog.total})`}
       </button>
 
       {/* Pecados / caprichos */}
@@ -601,7 +626,6 @@ export function StepsModal({
         Guardar pasos
       </button>
 
-      {/* Automatización nocturna 23:55 en segundo plano */}
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC]">
         <button
           type="button"
@@ -771,7 +795,6 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
       bg="#EDD5E2"
       onClose={onClose}
     >
-      {/* Botón nocturno "Me voy a dormir" */}
       <div className="bg-[#EDD5E2]/65 border border-[#E2C2D4] rounded-3xl p-4 mb-4">
         <p className="text-xs font-extrabold text-[#1F201D] mb-1">
           Check-in nocturno en directo

@@ -66,6 +66,11 @@ function getLastNDaysKeys(baseKey, count = 30) {
   return keys;
 }
 
+function formatSmartNumber(n) {
+  const rounded = Math.round(n * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
 export default function WeeklyView({
   myProfile,
   partnerProfile,
@@ -463,7 +468,6 @@ export default function WeeklyView({
                 </p>
               )}
 
-              {/* Estado de aceptación mutua */}
               {weeklyBet && !editingBet && (
                 <div className="pt-2 border-t border-[#E5CF77]/70 flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold">
@@ -770,25 +774,19 @@ export default function WeeklyView({
 
                   let mine = 0;
                   let theirs = 0;
-                  let myLabel = '';
-                  let theirLabel = '';
 
                   if (h.id === 'eat') {
-                    const myMeals = days.reduce(
-                      (acc, d) => acc + getEatProgress(myLogs[d.key]).count,
+                    mine = days.reduce(
+                      (acc, d) => acc + getEatProgress(myLogs[d.key]).ratio,
                       0
                     );
-                    const partnerMeals = partnerProfile
+                    theirs = partnerProfile
                       ? days.reduce(
                           (acc, d) =>
-                            acc + getEatProgress(partnerLogs[d.key]).count,
+                            acc + getEatProgress(partnerLogs[d.key]).ratio,
                           0
                         )
                       : 0;
-                    mine = myMeals / 4;
-                    theirs = partnerMeals / 4;
-                    myLabel = `${myMeals}/${myTarget * 4} comidas`;
-                    theirLabel = `${partnerMeals}/${partnerTarget * 4} comidas`;
                   } else {
                     mine = days.filter((d) =>
                       isHabitDone(
@@ -812,10 +810,10 @@ export default function WeeklyView({
                           )
                         ).length
                       : 0;
-                    myLabel = `${mine}/${myTarget}`;
-                    theirLabel = `${theirs}/${partnerTarget}`;
                   }
 
+                  const myLabel = `${formatSmartNumber(mine)}/${myTarget}`;
+                  const theirLabel = `${formatSmartNumber(theirs)}/${partnerTarget}`;
                   const myRatio = mine / myTarget;
                   const theirRatio = theirs / partnerTarget;
 
@@ -842,9 +840,9 @@ export default function WeeklyView({
                       </div>
                       {partnerProfile && (
                         <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/75 text-[#1F201D]">
-                          {myRatio > theirRatio
+                          {myRatio > theirRatio + 0.01
                             ? 'Ganas tú'
-                            : theirRatio > myRatio
+                            : theirRatio > myRatio + 0.01
                             ? `Gana ${partnerProfile.firstName}`
                             : 'Empate'}
                         </span>
@@ -1096,22 +1094,18 @@ export default function WeeklyView({
                 {CORE_HABITS.map((h) => {
                   let mine = 0;
                   let theirs = 0;
-                  let myText = '';
-                  let theirText = '';
 
                   if (h.id === 'eat') {
                     mine = last30Keys.reduce(
-                      (acc, k) => acc + getEatProgress(myLogs[k]).count,
+                      (acc, k) => acc + getEatProgress(myLogs[k]).ratio,
                       0
                     );
                     theirs = partnerProfile
                       ? last30Keys.reduce(
-                          (acc, k) => acc + getEatProgress(partnerLogs[k]).count,
+                          (acc, k) => acc + getEatProgress(partnerLogs[k]).ratio,
                           0
                         )
                       : 0;
-                    myText = `${mine} comidas`;
-                    theirText = `${theirs} comidas`;
                   } else {
                     mine = last30Keys.filter((k) =>
                       isHabitDone(
@@ -1135,9 +1129,10 @@ export default function WeeklyView({
                           )
                         ).length
                       : 0;
-                    myText = `${mine} días`;
-                    theirText = `${theirs} días`;
                   }
+
+                  const myText = `${formatSmartNumber(mine)} días`;
+                  const theirText = `${formatSmartNumber(theirs)} días`;
 
                   return (
                     <div
@@ -1162,9 +1157,9 @@ export default function WeeklyView({
                       </div>
                       {partnerProfile && (
                         <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/75 text-[#1F201D]">
-                          {mine > theirs
+                          {mine > theirs + 0.05
                             ? 'Ganas tú'
-                            : theirs > mine
+                            : theirs > mine + 0.05
                             ? `Gana ${partnerProfile.firstName}`
                             : 'Empate'}
                         </span>
