@@ -1,0 +1,268 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Copy,
+  Check,
+  Heart,
+  LogOut,
+  Save,
+  Link2,
+  UserCheck,
+} from 'lucide-react';
+import { DEFAULT_GOALS } from '../utils/habits';
+
+export default function ProfileView({
+  myProfile,
+  partnerProfile,
+  onLinkPartner,
+  onSaveGoals,
+  onLogout,
+}) {
+  const [partnerCode, setPartnerCode] = useState('');
+  const [linking, setLinking] = useState(false);
+  const [linkMsg, setLinkMsg] = useState({ type: '', text: '' });
+  const [copied, setCopied] = useState(false);
+
+  const goals = myProfile?.goals || DEFAULT_GOALS;
+  const [stepsGoal, setStepsGoal] = useState(goals.stepsGoal || 10000);
+  const [screenLimitHours, setScreenLimitHours] = useState(
+    goals.screenLimitHours ?? 4
+  );
+  const [sleepBedtime, setSleepBedtime] = useState(
+    goals.sleepBedtime || '23:30'
+  );
+  const [sleepHoursGoal, setSleepHoursGoal] = useState(
+    goals.sleepHoursGoal || 8
+  );
+  const [savedToast, setSavedToast] = useState(false);
+
+  useEffect(() => {
+    if (myProfile?.goals) {
+      setStepsGoal(myProfile.goals.stepsGoal || 10000);
+      setScreenLimitHours(myProfile.goals.screenLimitHours ?? 4);
+      setSleepBedtime(myProfile.goals.sleepBedtime || '23:30');
+      setSleepHoursGoal(myProfile.goals.sleepHoursGoal || 8);
+    }
+  }, [myProfile]);
+
+  const handleCopy = () => {
+    if (!myProfile?.inviteCode) return;
+    navigator.clipboard?.writeText(myProfile.inviteCode);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleLinkSubmit = async (e) => {
+    e.preventDefault();
+    if (!partnerCode.trim()) return;
+    setLinking(true);
+    setLinkMsg({ type: '', text: '' });
+    const res = await onLinkPartner(partnerCode.trim().toUpperCase());
+    setLinkMsg({
+      type: res.ok ? 'ok' : 'err',
+      text: res.message,
+    });
+    if (res.ok) setPartnerCode('');
+    setLinking(false);
+  };
+
+  const handleGoalsSubmit = async (e) => {
+    e.preventDefault();
+    await onSaveGoals({
+      stepsGoal: Math.max(1000, Number(stepsGoal) || 10000),
+      screenLimitHours: Math.max(0.5, Number(screenLimitHours) || 4),
+      sleepBedtime: sleepBedtime || '23:30',
+      sleepHoursGoal: Math.max(4, Number(sleepHoursGoal) || 8),
+    });
+    setSavedToast(true);
+    setTimeout(() => setSavedToast(false), 2200);
+  };
+
+  return (
+    <div className="space-y-4 pb-28">
+      {/* Datos de cuenta */}
+      <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] flex items-center gap-4">
+        <div className="w-14 h-14 rounded-2xl bg-[#1F201D] text-white font-extrabold text-xl flex items-center justify-center shrink-0">
+          {(myProfile?.firstName?.[0] || 'H').toUpperCase()}
+          {(myProfile?.lastName?.[0] || 'D').toUpperCase()}
+        </div>
+        <div className="min-w-0">
+          <h3 className="text-base font-extrabold text-[#1F201D] truncate">
+            {myProfile?.firstName} {myProfile?.lastName}
+          </h3>
+          <p className="text-xs text-[#7B756C] truncate">{myProfile?.email}</p>
+        </div>
+      </div>
+
+      {/* Enlace de pareja */}
+      <div className="bg-[#EDD5E2]/55 rounded-[28px] p-5 border border-[#E5C5D6]">
+        <div className="flex items-center gap-2 mb-3">
+          <Heart className="w-4 h-4 text-[#8C5374]" />
+          <h3 className="text-sm font-extrabold text-[#1F201D]">
+            Mi pareja en HealthDuo
+          </h3>
+        </div>
+
+        {partnerProfile ? (
+          <div className="bg-white/85 rounded-2xl p-4 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#DCE5D8] flex items-center justify-center text-[#5B7A56]">
+              <UserCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-extrabold text-[#1F201D]">
+                {partnerProfile.firstName} {partnerProfile.lastName}
+              </p>
+              <p className="text-xs text-[#6F6A61]">
+                Enlazados en tiempo real 💚
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="bg-white/85 rounded-2xl p-3.5">
+              <p className="text-[11px] font-semibold text-[#7B756C] mb-1">
+                Tu código de invitación (compártelo con tu pareja):
+              </p>
+              <div className="flex items-center justify-between">
+                <span className="text-xl font-extrabold tracking-widest text-[#1F201D]">
+                  {myProfile?.inviteCode || '...'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" /> Copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" /> Copiar
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={handleLinkSubmit} className="space-y-2.5">
+              <label className="block text-xs font-bold text-[#5E4452]">
+                ¿Ya tienes el código de tu pareja?
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={partnerCode}
+                  onChange={(e) => setPartnerCode(e.target.value)}
+                  placeholder="Ej. HD-4829"
+                  className="flex-1 px-3.5 py-2.5 rounded-2xl bg-white border border-[#DFC2D2] text-sm font-bold uppercase tracking-wider focus:outline-none focus:border-[#1F201D]"
+                />
+                <button
+                  type="submit"
+                  disabled={linking}
+                  className="px-4 py-2.5 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  Enlazar
+                </button>
+              </div>
+              {linkMsg.text && (
+                <p
+                  className={`text-xs font-semibold ${
+                    linkMsg.type === 'ok' ? 'text-[#3D6A37]' : 'text-[#9E2A2B]'
+                  }`}
+                >
+                  {linkMsg.text}
+                </p>
+              )}
+            </form>
+          </div>
+        )}
+      </div>
+
+      {/* Objetivos personales configurables */}
+      <form
+        onSubmit={handleGoalsSubmit}
+        className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4"
+      >
+        <h3 className="text-sm font-extrabold text-[#1F201D]">
+          Mis objetivos personales
+        </h3>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] font-bold text-[#6F6A61] mb-1">
+              Límite pantalla (h/día)
+            </label>
+            <input
+              type="number"
+              step="0.5"
+              min="0.5"
+              max="16"
+              value={screenLimitHours}
+              onChange={(e) => setScreenLimitHours(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-[#6F6A61] mb-1">
+              Pasos diarios
+            </label>
+            <input
+              type="number"
+              step="500"
+              min="1000"
+              value={stepsGoal}
+              onChange={(e) => setStepsGoal(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] font-bold text-[#6F6A61] mb-1">
+              Hora de acostarse
+            </label>
+            <input
+              type="time"
+              value={sleepBedtime}
+              onChange={(e) => setSleepBedtime(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-[#6F6A61] mb-1">
+              Horas de sueño
+            </label>
+            <input
+              type="number"
+              step="0.5"
+              min="4"
+              max="12"
+              value={sleepHoursGoal}
+              onChange={(e) => setSleepHoursGoal(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          className="w-full py-3 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-2"
+        >
+          <Save className="w-4 h-4" />
+          {savedToast ? '¡Objetivos guardados! ✓' : 'Guardar mis objetivos'}
+        </button>
+      </form>
+
+      {/* Cerrar sesión */}
+      <button
+        onClick={onLogout}
+        className="w-full py-3.5 rounded-2xl bg-white border border-[#E6DFD3] text-[#9E2A2B] text-xs font-bold flex items-center justify-center gap-2"
+      >
+        <LogOut className="w-4 h-4" />
+        Cerrar sesión
+      </button>
+    </div>
+  );
+}
