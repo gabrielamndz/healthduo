@@ -58,13 +58,13 @@ export default function FeedView({
 
   return (
     <div className="space-y-4 pb-28">
-      {/* 1. Fotos-prueba activas (24h) */}
+      {/* 1. Pruebas! (24h) */}
       {proofs.length > 0 && (
         <div className="bg-white/90 rounded-[28px] p-4 border border-[#EDE7DC]">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-extrabold text-[#1F201D] flex items-center gap-1.5">
               <Camera className="w-4 h-4 text-[#5B7A56]" />
-              Fotos-prueba (24h)
+              Pruebas!
             </h3>
             <span className="text-[11px] font-semibold text-[#8C877E]">
               Pulsa para ampliar
@@ -190,19 +190,19 @@ export default function FeedView({
           </>
         ) : (
           <p className="text-xs text-[#7B756C]">
-            Cuando enlaces tu cuenta con tu pareja en <strong>Perfil</strong>, aquí veréis al instante cada hábito completado, fotos-prueba, reacciones, multas y mensajes de ánimo.
+            Cuando enlaces tu cuenta con tu pareja en <strong>Perfil</strong>, aquí veréis al instante cada hábito completado, pruebas, reacciones, multas y mensajes de ánimo.
           </p>
         )}
       </div>
 
-      {/* 3. Historial en vivo con reacciones y multas */}
+      {/* 3. Historial en vivo (reset automático cada 24h) */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-sm font-extrabold text-[#1F201D]">
-            Actividad en tiempo real
+            Actividad (últimas 24h)
           </h3>
           <span className="text-[11px] font-semibold text-[#8C877E]">
-            Reacciona o pon multa
+            Se limpia cada 24h
           </span>
         </div>
 
@@ -210,7 +210,7 @@ export default function FeedView({
           <div className="bg-white/70 rounded-[28px] p-8 border border-[#EDE7DC] text-center">
             <Bell className="w-8 h-8 text-[#C5BEB2] mx-auto mb-2" />
             <p className="text-sm font-bold text-[#1F201D]">
-              Todavía no hay actividad
+              Sin avisos en las últimas 24h
             </p>
             <p className="text-xs text-[#8C877E] mt-1">
               Completa un hábito hoy para estrenar el pique.
@@ -250,7 +250,7 @@ export default function FeedView({
                   </span>
                 </div>
 
-                {/* Foto-prueba vinculada (si sigue dentro de las 24h) */}
+                {/* Prueba vinculada (24h) */}
                 {linkedProof && (
                   <button
                     type="button"

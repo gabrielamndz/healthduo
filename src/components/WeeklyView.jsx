@@ -5,11 +5,12 @@ import {
   Pencil,
   Check,
   Calendar,
-  ShieldCheck,
   ChevronDown,
   ChevronUp,
   Gift,
   Sparkles,
+  Lock,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   getLast7Days,
@@ -77,10 +78,11 @@ export default function WeeklyView({
   flashChallenges = [],
   betJar = [],
   weeklyBet = '',
-  streakMinScore = 6,
-  sharedStreakInfo,
+  weeklyBetAcceptedBy = [],
+  isWeeklyBetLocked = false,
   todayKey,
   onSaveWeeklyBet,
+  onAcceptWeeklyBet,
   onRedeemBetItem,
   onOpenWrapped,
 }) {
@@ -100,6 +102,17 @@ export default function WeeklyView({
   useEffect(() => {
     setBetDraft(weeklyBet || '');
   }, [weeklyBet]);
+
+  useEffect(() => {
+    if (isWeeklyBetLocked && editingBet) {
+      setEditingBet(false);
+    }
+  }, [isWeeklyBetLocked, editingBet]);
+
+  const iAcceptedBet = Boolean(myUid && weeklyBetAcceptedBy.includes(myUid));
+  const partnerAcceptedBet = Boolean(
+    partnerUid && weeklyBetAcceptedBy.includes(partnerUid)
+  );
 
   const dailyData = useMemo(
     () =>
@@ -272,6 +285,7 @@ export default function WeeklyView({
 
   const handleSaveBet = async (e) => {
     e.preventDefault();
+    if (isWeeklyBetLocked) return;
     await onSaveWeeklyBet(betDraft.trim());
     setEditingBet(false);
   };
@@ -349,7 +363,6 @@ export default function WeeklyView({
     ]
   );
 
-  const streak = sharedStreakInfo?.streak || 0;
   const pendingPrizes = (betJar || []).filter((item) => !item.redeemed);
 
   return (
@@ -383,12 +396,16 @@ export default function WeeklyView({
       {/* ==================== VISTA DE SEMANA ==================== */}
       {viewMode === 'week' && (
         <>
-          {/* 1. Apuesta / Premio semanal editable */}
+          {/* 1. Reto / Apuesta semanal con bloqueo al aceptar ambos */}
           {partnerProfile && (
-            <div className="bg-[#F6E6A8]/75 rounded-[28px] p-4 border border-[#E7D382]">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="bg-[#F6E6A8]/75 rounded-[28px] p-4 border border-[#E7D382] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#7A6017] flex items-center gap-1.5">
-                  <Trophy className="w-3.5 h-3.5" />
+                  {isWeeklyBetLocked ? (
+                    <Lock className="w-3.5 h-3.5" />
+                  ) : (
+                    <Trophy className="w-3.5 h-3.5" />
+                  )}
                   Esta semana jugamos por
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -399,21 +416,28 @@ export default function WeeklyView({
                   >
                     Cerrar semana
                   </button>
-                  {!editingBet && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingBet(true)}
-                      className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 text-[#1F201D] flex items-center gap-1"
-                    >
-                      <Pencil className="w-3 h-3" />
-                      Editar
-                    </button>
+                  {isWeeklyBetLocked ? (
+                    <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-[#1F201D] text-white flex items-center gap-1">
+                      <Lock className="w-3 h-3" />
+                      Bloqueado
+                    </span>
+                  ) : (
+                    !editingBet && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingBet(true)}
+                        className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 text-[#1F201D] flex items-center gap-1"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Editar
+                      </button>
+                    )
                   )}
                 </div>
               </div>
 
-              {editingBet ? (
-                <form onSubmit={handleSaveBet} className="flex gap-2 mt-2">
+              {editingBet && !isWeeklyBetLocked ? (
+                <form onSubmit={handleSaveBet} className="flex gap-2">
                   <input
                     type="text"
                     maxLength={85}
@@ -433,8 +457,54 @@ export default function WeeklyView({
               ) : (
                 <p className="text-sm font-extrabold text-[#1F201D]">
                   {weeklyBet ||
-                    'Sin apuesta todavía — pulsa Editar y poned un premio 🏆'}
+                    'Sin reto todavía — pulsa Editar y poned un premio 🏆'}
                 </p>
+              )}
+
+              {/* Estado de aceptación mutua */}
+              {weeklyBet && !editingBet && (
+                <div className="pt-2 border-t border-[#E5CF77]/70 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                    <span
+                      className={`px-2 py-0.5 rounded-full ${
+                        iAcceptedBet
+                          ? 'bg-[#DCE5D8] text-[#3D6A37]'
+                          : 'bg-white/75 text-[#7A6017]'
+                      }`}
+                    >
+                      Tú: {iAcceptedBet ? 'aceptado ✓' : 'pendiente'}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full ${
+                        partnerAcceptedBet
+                          ? 'bg-[#DCE5D8] text-[#3D6A37]'
+                          : 'bg-white/75 text-[#7A6017]'
+                      }`}
+                    >
+                      {partnerProfile.firstName}:{' '}
+                      {partnerAcceptedBet ? 'aceptado ✓' : 'pendiente'}
+                    </span>
+                  </div>
+
+                  {isWeeklyBetLocked ? (
+                    <span className="text-[11px] font-bold text-[#6E5611]">
+                      Trato cerrado hasta el lunes 🔒
+                    </span>
+                  ) : !iAcceptedBet ? (
+                    <button
+                      type="button"
+                      onClick={onAcceptWeeklyBet}
+                      className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-extrabold flex items-center gap-1 active:scale-95 transition-transform"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#DCE5D8]" />
+                      Aceptar reto
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-[#7A6017]">
+                      Esperando a {partnerProfile.firstName}...
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -480,43 +550,7 @@ export default function WeeklyView({
             </div>
           )}
 
-          {/* 2. Racha compartida */}
-          {partnerProfile && (
-            <div className="bg-white/90 rounded-[28px] p-4 border border-[#EDE7DC] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-[#F2DDD0] flex flex-col items-center justify-center shrink-0">
-                  <Flame className="w-5 h-5 text-[#B5542B]" />
-                </div>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#8C877E]">
-                    Racha compartida (≥ {streakMinScore}/10)
-                  </p>
-                  <p className="text-lg font-extrabold text-[#1F201D] leading-tight">
-                    {streak} {streak === 1 ? 'día seguido' : 'días seguidos'}
-                  </p>
-                  <p className="text-[11px] text-[#6F6A61] mt-0.5">
-                    {sharedStreakInfo?.bothDoneToday
-                      ? '¡Hoy los dos habéis asegurado la racha! 🔥'
-                      : !sharedStreakInfo?.myPassToday &&
-                        !sharedStreakInfo?.partnerPassToday
-                      ? 'Os toca a los dos llegar hoy para no romperla'
-                      : !sharedStreakInfo?.myPassToday
-                      ? `${partnerProfile.firstName} ya cumple hoy · ¡te toca a ti!`
-                      : `Tú ya cumples hoy · falta ${partnerProfile.firstName}`}
-                  </p>
-                </div>
-              </div>
-              <ShieldCheck
-                className={`w-6 h-6 shrink-0 ${
-                  sharedStreakInfo?.bothDoneToday
-                    ? 'text-[#5B7A56]'
-                    : 'text-[#D3CBC0]'
-                }`}
-              />
-            </div>
-          )}
-
-          {/* 3. Marcador del pique semanal */}
+          {/* 2. Marcador del pique semanal */}
           <div className="bg-[#1F201D] text-white rounded-[30px] p-5 shadow-lg">
             <div className="flex items-center justify-between mb-3">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#C7C2B8] flex items-center gap-1.5">
@@ -554,7 +588,7 @@ export default function WeeklyView({
             </div>
           </div>
 
-          {/* 4. Gráfica comparativa de 7 días */}
+          {/* 3. Gráfica comparativa de 7 días */}
           <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC]">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-extrabold text-[#1F201D]">
@@ -614,7 +648,7 @@ export default function WeeklyView({
             </div>
           </div>
 
-          {/* 5. Desplegable: Cumplimiento semanal por hábito */}
+          {/* 4. Desplegable: Cumplimiento semanal por hábito */}
           <div className="bg-white/90 rounded-[28px] border border-[#EDE7DC] overflow-hidden">
             <button
               type="button"

@@ -19,7 +19,7 @@ import {
   Loader2,
   Zap,
   Trophy,
-  Flame,
+  Lock,
 } from 'lucide-react';
 import {
   SPORTS_LIST,
@@ -96,7 +96,7 @@ function PhotoProofPicker({ photoData, onPhotoChange, busy, setBusy }) {
       <div className="flex items-center justify-between mb-2">
         <span className="text-xs font-bold text-[#1F201D] flex items-center gap-1.5">
           <Camera className="w-4 h-4 text-[#5B7A56]" />
-          Foto-prueba rápida (opcional · 24h)
+          Pruebas! (opcional · 24h)
         </span>
         {photoData && (
           <button
@@ -113,7 +113,7 @@ function PhotoProofPicker({ photoData, onPhotoChange, busy, setBusy }) {
         <div className="relative rounded-2xl overflow-hidden border border-[#E6DFD3]">
           <img
             src={photoData}
-            alt="Foto prueba"
+            alt="Prueba"
             className="w-full h-44 object-cover"
           />
           <span className="absolute bottom-2 right-2 text-[10px] font-bold bg-black/65 text-white px-2.5 py-1 rounded-full">
@@ -160,7 +160,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
       { ...eat, done: nextDone },
       nextDone
         ? photoData
-          ? 'ha cumplido comiendo bien (con foto-prueba 📸) 🥗'
+          ? 'ha cumplido comiendo bien (con prueba 📸) 🥗'
           : 'ha cumplido comiendo bien 🥗'
         : null,
       nextDone ? photoData : null
@@ -172,7 +172,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
     if (!photoData) return;
     onSave(
       { ...eat, done: true },
-      'subió foto-prueba de su comida saludable 📸🥗',
+      'subió una prueba de su comida saludable 📸🥗',
       photoData
     );
     onClose();
@@ -198,7 +198,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
   return (
     <ModalShell
       title="Comer bien"
-      subtitle="Marca tu día limpio, sube foto-prueba o confiesa un picoteo"
+      subtitle="Marca tu día limpio, sube una prueba o confiesa un picoteo"
       bg="#DCE5D8"
       onClose={onClose}
     >
@@ -216,7 +216,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
           className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 mb-3 bg-[#1F201D] text-white"
         >
           <Camera className="w-4 h-4" />
-          Enviar foto-prueba
+          Enviar prueba
         </button>
       ) : null}
 
@@ -231,7 +231,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
         {eat.done
           ? 'Día limpio cumplido (pulsa para quitar)'
           : photoData
-          ? 'Marcar día limpio + enviar foto ✓'
+          ? 'Marcar día limpio + enviar prueba ✓'
           : 'Marcar día comiendo bien ✓'}
       </button>
 
@@ -311,7 +311,7 @@ export function SportModal({ log, onSave, onClose }) {
     onSave(
       { done: true, type: selected, minutes: Number(minutes) || 30 },
       photoData
-        ? `ha hecho deporte: ${selected} (${minutes} min) con foto-prueba 📸💪`
+        ? `ha hecho deporte: ${selected} (${minutes} min) con prueba 📸💪`
         : `ha hecho deporte: ${selected} (${minutes} min) 💪`,
       photoData
     );
@@ -378,7 +378,7 @@ export function SportModal({ log, onSave, onClose }) {
       >
         <Dumbbell className="w-4 h-4" />
         {photoData
-          ? `Registrar ${selected} + foto 📸`
+          ? `Registrar ${selected} + prueba 📸`
           : `Registrar ${selected} (${minutes} min)`}
       </button>
 
@@ -948,6 +948,7 @@ export function FlashChallengeModal({
 export function WeeklyWrappedModal({
   wrappedData,
   currentBet = '',
+  isWeeklyBetLocked = false,
   onSaveToJarAndNewBet,
   onClose,
 }) {
@@ -960,7 +961,7 @@ export function WeeklyWrappedModal({
     e.preventDefault();
     await onSaveToJarAndNewBet({
       savePrize: !claimed && Boolean(wrappedData.bet && wrappedData.winnerUid),
-      nextBet: nextBet.trim(),
+      nextBet: isWeeklyBetLocked ? currentBet : nextBet.trim(),
     });
     setClaimed(true);
     onClose();
@@ -997,13 +998,6 @@ export function WeeklyWrappedModal({
             <p className="text-base font-extrabold">{wrappedData.totalSlips}</p>
           </div>
         </div>
-
-        <div className="flex items-center gap-2 text-xs text-[#E7DFD3] pt-1">
-          <Flame className="w-4 h-4 text-[#F2DDD0] shrink-0" />
-          <span>
-            Racha compartida actual: <strong>{wrappedData.streak} días</strong>
-          </span>
-        </div>
       </div>
 
       {wrappedData.bet && wrappedData.winnerUid && (
@@ -1014,24 +1008,33 @@ export function WeeklyWrappedModal({
       )}
 
       <form onSubmit={handleConfirm} className="space-y-3">
-        <div>
-          <label className="block text-xs font-bold text-[#6F6A61] mb-1.5">
-            Apuesta para la nueva semana
-          </label>
-          <input
-            type="text"
-            maxLength={85}
-            value={nextBet}
-            onChange={(e) => setNextBet(e.target.value)}
-            placeholder="Ej. Quien pierda invita a cenar sushi"
-            className="w-full px-3.5 py-3 rounded-2xl bg-white border border-[#E6DFD3] text-xs font-semibold focus:outline-none focus:border-[#1F201D]"
-          />
-        </div>
+        {isWeeklyBetLocked ? (
+          <div className="bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl p-3 text-xs text-[#6F6A61] flex items-center gap-2">
+            <Lock className="w-4 h-4 shrink-0 text-[#8E7324]" />
+            <span>
+              El reto de esta semana ya está aceptado y bloqueado hasta el lunes.
+            </span>
+          </div>
+        ) : (
+          <div>
+            <label className="block text-xs font-bold text-[#6F6A61] mb-1.5">
+              Reto para la nueva semana
+            </label>
+            <input
+              type="text"
+              maxLength={85}
+              value={nextBet}
+              onChange={(e) => setNextBet(e.target.value)}
+              placeholder="Ej. Quien pierda invita a cenar sushi"
+              className="w-full px-3.5 py-3 rounded-2xl bg-white border border-[#E6DFD3] text-xs font-semibold focus:outline-none focus:border-[#1F201D]"
+            />
+          </div>
+        )}
         <button
           type="submit"
           className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm"
         >
-          Empezar nueva semana 🚀
+          {isWeeklyBetLocked ? 'Guardar en la hucha y cerrar' : 'Empezar nueva semana 🚀'}
         </button>
       </form>
     </ModalShell>

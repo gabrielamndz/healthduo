@@ -1,5 +1,5 @@
 import React from 'react';
-import { Flame, Coffee, Sparkles } from 'lucide-react';
+import { Coffee, Sparkles } from 'lucide-react';
 import { CORE_HABITS, isHabitDone } from '../utils/habits';
 import { MiniMoodBadge } from './MoodSelector';
 
@@ -18,8 +18,8 @@ export default function WellnessRing({
   partnerIsRestDay,
   partnerMood,
   partnerPeriod,
-  sharedStreak = 0,
   weeklyBet = '',
+  isWeeklyBetLocked = false,
   onOpenBet,
 }) {
   const size = 188;
@@ -44,19 +44,13 @@ export default function WellnessRing({
               ? 'Día libre protegido 🏖️'
               : `${completed} de ${total} hábitos completados`}
           </p>
-          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-            {sharedStreak > 0 && partnerName && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F6E6A8]/80 text-[#7A6017]">
-                <Flame className="w-3 h-3" />
-                Racha juntos: {sharedStreak} {sharedStreak === 1 ? 'día' : 'días'}
-              </span>
-            )}
-            {bonusPoints > 0 && (
+          {bonusPoints > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DCE5D8] text-[#3D6A37]">
                 <Sparkles className="w-3 h-3" />+{bonusPoints.toFixed(1)} bonus
               </span>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {partnerName && (
@@ -178,7 +172,8 @@ export default function WellnessRing({
           className="mt-3.5 w-full bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3.5 py-2 text-center active:scale-[0.99] transition-transform"
         >
           <p className="text-[11px] font-semibold text-[#6F6A61] truncate">
-            🏆 <span className="text-[#1F201D] font-bold">En juego esta semana:</span>{' '}
+            {isWeeklyBetLocked ? '🔒' : '🏆'}{' '}
+            <span className="text-[#1F201D] font-bold">En juego esta semana:</span>{' '}
             {weeklyBet}
           </p>
         </button>

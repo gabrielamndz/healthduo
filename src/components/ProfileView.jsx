@@ -354,7 +354,7 @@ export default function ProfileView({
               Mostrar botón «Semana de regla 🌸»
             </p>
             <p className="text-[11px] text-[#8C877E]">
-              Permite marcarla en Hoy y suaviza el umbral de racha
+              Permite marcarla en Hoy y verla en el mapa mensual
             </p>
           </div>
           <button

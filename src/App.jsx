@@ -54,7 +54,6 @@ import {
   DEFAULT_GOALS,
   isHabitDone,
   calculateDayScore,
-  calculateSharedStreak,
   getHabitWeeklyProgress,
   hasUsedRestDayThisWeek,
   getFineStepsForUserOnDate,
@@ -88,6 +87,8 @@ const HABIT_ICONS = {
   sleep: Moon,
 };
 
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState(null);
@@ -103,7 +104,7 @@ export default function App() {
   const [sharedHabits, setSharedHabits] = useState([]);
   const [partnerPersonalHabits, setPartnerPersonalHabits] = useState([]);
 
-  const [notifications, setNotifications] = useState([]);
+  const [rawNotifications, setRawNotifications] = useState([]);
   const [fines, setFines] = useState([]);
   const [proofs, setProofs] = useState([]);
   const [flashChallenges, setFlashChallenges] = useState([]);
@@ -115,6 +116,7 @@ export default function App() {
   const [editingYesterday, setEditingYesterday] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
   const [wrappedShownForWeek, setWrappedShownForWeek] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const [lastSeenFeedAt, setLastSeenFeedAt] = useState(() => {
     return Number(localStorage.getItem('hd_last_seen_feed') || 0);
@@ -122,7 +124,8 @@ export default function App() {
 
   const [todayKey, setTodayKey] = useState(() => getTodayKey());
   useEffect(() => {
-    const refreshDate = () => {
+    const refreshDateAndClock = () => {
+      setNowTick(Date.now());
       const latest = getTodayKey();
       setTodayKey((prev) => {
         if (prev !== latest) {
@@ -132,10 +135,10 @@ export default function App() {
         return prev;
       });
     };
-    document.addEventListener('visibilitychange', refreshDate);
-    const interval = setInterval(refreshDate, 60000);
+    document.addEventListener('visibilitychange', refreshDateAndClock);
+    const interval = setInterval(refreshDateAndClock, 60000);
     return () => {
-      document.removeEventListener('visibilitychange', refreshDate);
+      document.removeEventListener('visibilitychange', refreshDateAndClock);
       clearInterval(interval);
     };
   }, []);
@@ -143,6 +146,8 @@ export default function App() {
   const yesterdayKey = useMemo(() => getYesterdayKey(todayKey), [todayKey]);
   const activeDayKey = editingYesterday ? yesterdayKey : todayKey;
   const activeDayLabel = editingYesterday ? 'ayer' : 'hoy';
+  const currentWeekKeys = useMemo(() => getWeekKeysForDate(todayKey), [todayKey]);
+  const currentWeekId = currentWeekKeys[0];
 
   const shortcutHandledRef = useRef(false);
   const lookbackStartKey = useMemo(() => getDaysAgoKey(40), [todayKey]);
@@ -350,21 +355,55 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
+  // Escuchar notificaciones y hacer reset/limpieza automática cada 24h
   useEffect(() => {
     if (!couple?.id) {
-      setNotifications([]);
+      setRawNotifications([]);
       return;
     }
     const q = query(
       collection(db, 'couples', couple.id, 'notifications'),
       orderBy('createdAt', 'desc'),
-      limit(45)
+      limit(60)
     );
     const unsub = onSnapshot(q, (snap) => {
-      setNotifications(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const now = Date.now();
+      const cutoff = now - TWENTY_FOUR_HOURS_MS;
+      const active = [];
+      snap.docs.forEach((d) => {
+        const data = d.data();
+        const tsMs =
+          typeof data.createdAtMs === 'number'
+            ? data.createdAtMs
+            : data.createdAt?.toMillis
+            ? data.createdAt.toMillis()
+            : now;
+        const isExpired =
+          (typeof data.expiresAt === 'number' && data.expiresAt <= now) ||
+          tsMs < cutoff;
+
+        if (isExpired) {
+          deleteDoc(doc(db, 'couples', couple.id, 'notifications', d.id)).catch(
+            () => {}
+          );
+        } else {
+          active.push({ id: d.id, ...data, _tsMs: tsMs });
+        }
+      });
+      setRawNotifications(active);
     });
     return () => unsub();
   }, [couple?.id]);
+
+  // Filtrado reactivo en cliente por si pasan las 24h con la app abierta
+  const notifications = useMemo(() => {
+    const cutoff = nowTick - TWENTY_FOUR_HOURS_MS;
+    return rawNotifications.filter((n) => {
+      if (typeof n.expiresAt === 'number' && n.expiresAt <= nowTick) return false;
+      const tsMs = n._tsMs || n.createdAtMs || nowTick;
+      return tsMs >= cutoff;
+    });
+  }, [rawNotifications, nowTick]);
 
   useEffect(() => {
     if (!couple?.id) {
@@ -430,9 +469,27 @@ export default function App() {
     setNoteDraft(activeLog.note || '');
   }, [activeDayKey, activeLog.note]);
 
+  // Estado de aceptación y bloqueo del reto de esta semana
+  const weeklyBetAcceptedBy = useMemo(() => {
+    if (!couple || couple.weeklyBetWeekId !== currentWeekId) return [];
+    return Array.isArray(couple.weeklyBetAcceptedBy)
+      ? couple.weeklyBetAcceptedBy
+      : [];
+  }, [couple, currentWeekId]);
+
+  const isWeeklyBetLocked = useMemo(() => {
+    if (!couple?.weeklyBet?.trim() || !user?.uid || !partnerUid) return false;
+    return (
+      couple.weeklyBetWeekId === currentWeekId &&
+      weeklyBetAcceptedBy.includes(user.uid) &&
+      weeklyBetAcceptedBy.includes(partnerUid)
+    );
+  }, [couple, currentWeekId, weeklyBetAcceptedBy, user?.uid, partnerUid]);
+
   const pushNotification = async (message, type = 'habit', extra = {}) => {
     if (!couple?.id || !user || !message) return;
     const senderName = myProfile?.firstName || 'Tu pareja';
+    const now = Date.now();
     try {
       await addDoc(collection(db, 'couples', couple.id, 'notifications'), {
         senderUid: user.uid,
@@ -441,6 +498,8 @@ export default function App() {
         type,
         dateKey: activeDayKey,
         reactions: {},
+        createdAtMs: now,
+        expiresAt: now + TWENTY_FOUR_HOURS_MS,
         ...extra,
         createdAt: serverTimestamp(),
       });
@@ -471,7 +530,7 @@ export default function App() {
   const savePhotoProof = async (habitId, imageData, caption) => {
     if (!imageData || !couple?.id || !user) return null;
     try {
-      const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+      const expiresAt = Date.now() + TWENTY_FOUR_HOURS_MS;
       const ref = await addDoc(collection(db, 'couples', couple.id, 'proofs'), {
         senderUid: user.uid,
         senderName: myProfile?.firstName || 'Tú',
@@ -484,7 +543,7 @@ export default function App() {
       });
       return ref.id;
     } catch (e) {
-      console.error('Error guardando foto-prueba:', e);
+      console.error('Error guardando prueba:', e);
       return null;
     }
   };
@@ -653,46 +712,12 @@ export default function App() {
     }
   );
 
-  const streakMinScore = couple?.streakMinScore || 6;
-  const sharedStreakInfo = useMemo(
-    () =>
-      calculateSharedStreak({
-        myLogs,
-        partnerLogs,
-        myCustomHabits,
-        partnerCustomHabits,
-        myGoals,
-        partnerGoals,
-        fines,
-        flashChallenges,
-        myUid: user?.uid,
-        partnerUid,
-        todayKey,
-        minScore: streakMinScore,
-      }),
-    [
-      myLogs,
-      partnerLogs,
-      myCustomHabits,
-      partnerCustomHabits,
-      myGoals,
-      partnerGoals,
-      fines,
-      flashChallenges,
-      user?.uid,
-      partnerUid,
-      todayKey,
-      streakMinScore,
-    ]
-  );
-
   const restWeekStatus = useMemo(
     () => hasUsedRestDayThisWeek(myLogs, activeDayKey),
     [myLogs, activeDayKey]
   );
 
   // Retos flash activos (24h) y usados esta semana
-  const currentWeekKeys = useMemo(() => getWeekKeysForDate(todayKey), [todayKey]);
   const myFlashUsedThisWeek = useMemo(() => {
     if (!user) return 0;
     return flashChallenges.filter(
@@ -703,38 +728,35 @@ export default function App() {
 
   const activeIncomingFlash = useMemo(() => {
     if (!user) return null;
-    const now = Date.now();
     return (
       flashChallenges.find(
         (c) =>
           c.targetUid === user.uid &&
           !c.completed &&
           c.expiresAt &&
-          c.expiresAt > now
+          c.expiresAt > nowTick
       ) || null
     );
-  }, [flashChallenges, user]);
+  }, [flashChallenges, user, nowTick]);
 
   const activeOutgoingFlash = useMemo(() => {
     if (!user) return null;
-    const now = Date.now();
     return (
       flashChallenges.find(
         (c) =>
           c.senderUid === user.uid &&
           !c.completed &&
           c.expiresAt &&
-          c.expiresAt > now
+          c.expiresAt > nowTick
       ) || null
     );
-  }, [flashChallenges, user]);
+  }, [flashChallenges, user, nowTick]);
 
   // Datos para el Resumen Dominical (Weekly Wrapped)
   const wrappedData = useMemo(() => {
     if (!partnerProfile || !user) return null;
     const now = new Date();
-    const dow = now.getDay(); // 0=Dom, 1=Lun
-    // Si es domingo usamos esta semana; si es lunes usamos la semana pasada cerrada
+    const dow = now.getDay();
     const targetKeys =
       dow === 0 ? getWeekKeysForDate(todayKey) : getPreviousWeekKeys(todayKey);
 
@@ -796,7 +818,6 @@ export default function App() {
       partnerAvg,
       partnerName: partnerProfile.firstName,
       totalSlips,
-      streak: sharedStreakInfo.streak,
       bet: couple?.weeklyBet || '',
       winnerUid,
       winnerName,
@@ -816,7 +837,6 @@ export default function App() {
     flashChallenges,
     partnerUid,
     myProfile?.firstName,
-    sharedStreakInfo.streak,
     couple?.weeklyBet,
   ]);
 
@@ -842,7 +862,7 @@ export default function App() {
     if (!user) return 0;
     return notifications.filter((n) => {
       if (n.senderUid === user.uid) return false;
-      const ts = n.createdAt?.toMillis ? n.createdAt.toMillis() : 0;
+      const ts = n._tsMs || n.createdAtMs || 0;
       return ts > lastSeenFeedAt;
     }).length;
   }, [notifications, user, lastSeenFeedAt]);
@@ -883,15 +903,10 @@ export default function App() {
       { merge: true }
     );
     if (next && !editingYesterday) {
-      await pushNotification(
-        'ha marcado semana de menstruación 🌸 (umbral de racha suavizado)',
-        'habit'
-      );
+      await pushNotification('ha marcado semana de menstruación 🌸', 'habit');
     }
     showToast(
-      next
-        ? 'Semana de regla marcada 🌸 (racha suavizada a 5/10)'
-        : 'Semana de regla desmarcada'
+      next ? 'Semana de regla marcada 🌸' : 'Semana de regla desmarcada'
     );
   };
 
@@ -915,7 +930,7 @@ export default function App() {
   // Lanzar reto flash 24h (+1 punto extra)
   const handleLaunchFlashChallenge = async (title) => {
     if (!couple?.id || !user || !partnerUid) return;
-    const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+    const expiresAt = Date.now() + TWENTY_FOUR_HOURS_MS;
     await addDoc(collection(db, 'couples', couple.id, 'flashChallenges'), {
       title,
       senderUid: user.uid,
@@ -980,21 +995,67 @@ export default function App() {
     }
   };
 
+  // Guardar/proponer reto semanal (solo permitido si aún NO está bloqueado esta semana)
   const handleSaveWeeklyBet = async (text) => {
-    if (!couple?.id) return;
+    if (!couple?.id || !user) return;
+    if (isWeeklyBetLocked) {
+      showToast('El reto ya está bloqueado hasta el lunes 🔒');
+      return;
+    }
     await updateDoc(doc(db, 'couples', couple.id), {
       weeklyBet: text,
+      weeklyBetWeekId: currentWeekId,
+      weeklyBetAcceptedBy: text ? [user.uid] : [],
       weeklyBetUpdatedAt: serverTimestamp(),
     });
     if (text) {
-      await pushNotification(`cambió la apuesta de la semana: "${text}" 🏆`, 'cheer');
+      await pushNotification(
+        `propuso el reto de esta semana: "${text}". ¡Acéptalo para bloquearlo! 🏆`,
+        'cheer'
+      );
     }
-    showToast('Apuesta semanal guardada 🏆');
+    showToast('Reto propuesto — falta que lo acepte tu pareja 🏆');
   };
 
-  // Guardar premio en la hucha y fijar nueva apuesta
+  // Aceptar reto semanal (si ambos aceptan, se bloquea toda la semana)
+  const handleAcceptWeeklyBet = async () => {
+    if (!couple?.id || !user || !couple.weeklyBet?.trim()) return;
+    if (isWeeklyBetLocked) return;
+
+    const currentAccepted =
+      couple.weeklyBetWeekId === currentWeekId &&
+      Array.isArray(couple.weeklyBetAcceptedBy)
+        ? couple.weeklyBetAcceptedBy
+        : [];
+    if (currentAccepted.includes(user.uid)) return;
+
+    const nextAccepted = [...currentAccepted, user.uid];
+    const nowLocked = Boolean(partnerUid && nextAccepted.includes(partnerUid));
+
+    await updateDoc(doc(db, 'couples', couple.id), {
+      weeklyBetWeekId: currentWeekId,
+      weeklyBetAcceptedBy: nextAccepted,
+      weeklyBetUpdatedAt: serverTimestamp(),
+    });
+
+    if (nowLocked) {
+      await pushNotification(
+        `ha aceptado el reto de esta semana ("${couple.weeklyBet}"). ¡Trato cerrado y bloqueado hasta el lunes! 🔒🏆`,
+        'cheer'
+      );
+      showToast('¡Trato cerrado! Reto bloqueado toda la semana 🔒');
+    } else {
+      await pushNotification(
+        `ha aceptado el reto de esta semana ("${couple.weeklyBet}"). ¡Acéptalo tú para bloquearlo! 🤝`,
+        'cheer'
+      );
+      showToast('Reto aceptado — esperando a tu pareja 🤝');
+    }
+  };
+
+  // Guardar premio en la hucha y fijar nueva apuesta (respeta bloqueo si sigue en la misma semana)
   const handleSaveToJarAndNewBet = async ({ savePrize, nextBet }) => {
-    if (!couple?.id) return;
+    if (!couple?.id || !user) return;
     const currentJar = Array.isArray(couple.betJar) ? [...couple.betJar] : [];
     if (savePrize && wrappedData?.bet && wrappedData?.winnerUid) {
       const exists = currentJar.some((j) => j.weekId === wrappedData.weekId);
@@ -1010,18 +1071,23 @@ export default function App() {
         });
       }
     }
-    await updateDoc(doc(db, 'couples', couple.id), {
-      betJar: currentJar,
-      weeklyBet: nextBet,
-      weeklyBetUpdatedAt: serverTimestamp(),
-    });
-    if (nextBet) {
+
+    const updatePayload = { betJar: currentJar };
+    if (!isWeeklyBetLocked) {
+      updatePayload.weeklyBet = nextBet;
+      updatePayload.weeklyBetWeekId = currentWeekId;
+      updatePayload.weeklyBetAcceptedBy = nextBet ? [user.uid] : [];
+      updatePayload.weeklyBetUpdatedAt = serverTimestamp();
+    }
+
+    await updateDoc(doc(db, 'couples', couple.id), updatePayload);
+    if (!isWeeklyBetLocked && nextBet) {
       await pushNotification(
-        `ha fijado la apuesta de la nueva semana: "${nextBet}" 🏆`,
+        `ha propuesto el reto de la nueva semana: "${nextBet}" 🏆`,
         'cheer'
       );
     }
-    showToast('¡Nueva semana iniciada! 🚀');
+    showToast(isWeeklyBetLocked ? 'Guardado en la hucha ✓' : '¡Nueva semana iniciada! 🚀');
   };
 
   const handleRedeemBetItem = async (itemId) => {
@@ -1119,8 +1185,9 @@ export default function App() {
       const coupleDoc = await addDoc(collection(db, 'couples'), {
         members: [data.uid, user.uid],
         weeklyBet: 'Quien pierda paga el café ☕',
+        weeklyBetWeekId: currentWeekId,
+        weeklyBetAcceptedBy: [],
         betJar: [],
-        streakMinScore: 6,
         createdAt: serverTimestamp(),
       });
 
@@ -1131,12 +1198,15 @@ export default function App() {
         }).catch(() => {});
       }
 
+      const now = Date.now();
       await addDoc(collection(db, 'couples', coupleDoc.id, 'notifications'), {
         senderUid: user.uid,
         senderName: myProfile.firstName,
         message: 'se ha unido a la pareja. ¡Empieza el pique sano! 💚',
         type: 'cheer',
         reactions: {},
+        createdAtMs: now,
+        expiresAt: now + TWENTY_FOUR_HOURS_MS,
         createdAt: serverTimestamp(),
       });
 
@@ -1290,7 +1360,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Cabecera superior */}
+        {/* Cabecera superior (sin campana arriba a la derecha) */}
         <header className="flex items-center justify-between pt-2 pb-3 gap-2">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E] capitalize">
@@ -1333,19 +1403,6 @@ export default function App() {
                 Animar
               </button>
             )}
-
-            <button
-              onClick={openFeedTab}
-              className="relative w-9 h-9 rounded-full bg-white border border-[#E6DFD3] flex items-center justify-center"
-              aria-label="Notificaciones"
-            >
-              <Bell className="w-4 h-4 text-[#1F201D]" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#D95D5D] text-white text-[10px] font-bold flex items-center justify-center">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
           </div>
         </header>
 
@@ -1398,12 +1455,12 @@ export default function App() {
               partnerIsRestDay={partnerScoreObj.isRestDay}
               partnerMood={partnerActiveLog.mood}
               partnerPeriod={Boolean(partnerActiveLog.period)}
-              sharedStreak={sharedStreakInfo.streak}
               weeklyBet={couple?.weeklyBet}
+              isWeeklyBetLocked={isWeeklyBetLocked}
               onOpenBet={() => setTab('week')}
             />
 
-            {/* 3. Reto Flash 24h activo (si te han lanzado uno o lanzaste uno) */}
+            {/* 3. Reto Flash 24h activo */}
             {activeIncomingFlash && (
               <div className="bg-[#F6E6A8]/85 border border-[#DFC76C] rounded-3xl p-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -1440,32 +1497,37 @@ export default function App() {
               </div>
             )}
 
-            {/* 4. Tira rápida de fotos-prueba (24h) */}
+            {/* 4. Tira rápida de Pruebas! (24h) */}
             {proofs.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-                {proofs.slice(0, 6).map((proof) => (
-                  <button
-                    key={proof.id}
-                    type="button"
-                    onClick={() => setViewerProof(proof)}
-                    className="flex items-center gap-2 bg-white/90 border border-[#EDE7DC] rounded-2xl p-1.5 pr-3 shrink-0 active:scale-95 transition-transform"
-                  >
-                    <img
-                      src={proof.imageData}
-                      alt={proof.caption}
-                      className="w-9 h-9 rounded-xl object-cover"
-                    />
-                    <div className="text-left">
-                      <p className="text-[11px] font-extrabold text-[#1F201D] leading-tight">
-                        {proof.senderUid === user.uid ? 'Tu foto' : proof.senderName}
-                      </p>
-                      <p className="text-[10px] text-[#7B756C] flex items-center gap-0.5">
-                        <Camera className="w-2.5 h-2.5" />
-                        {proof.caption}
-                      </p>
-                    </div>
-                  </button>
-                ))}
+              <div className="space-y-1.5">
+                <p className="text-xs font-extrabold text-[#1F201D] px-1">
+                  Pruebas!
+                </p>
+                <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                  {proofs.slice(0, 6).map((proof) => (
+                    <button
+                      key={proof.id}
+                      type="button"
+                      onClick={() => setViewerProof(proof)}
+                      className="flex items-center gap-2 bg-white/90 border border-[#EDE7DC] rounded-2xl p-1.5 pr-3 shrink-0 active:scale-95 transition-transform"
+                    >
+                      <img
+                        src={proof.imageData}
+                        alt={proof.caption}
+                        className="w-9 h-9 rounded-xl object-cover"
+                      />
+                      <div className="text-left">
+                        <p className="text-[11px] font-extrabold text-[#1F201D] leading-tight">
+                          {proof.senderUid === user.uid ? 'Tu prueba' : proof.senderName}
+                        </p>
+                        <p className="text-[10px] text-[#7B756C] flex items-center gap-0.5">
+                          <Camera className="w-2.5 h-2.5" />
+                          {proof.caption}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1705,7 +1767,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* 6. Micro-nota de 1 línea del día (se ve al pulsar el día en el heatmap mensual) */}
+            {/* 6. Micro-nota de 1 línea del día */}
             <form
               onSubmit={handleSaveDayNote}
               className="bg-white/90 rounded-2xl p-2.5 border border-[#EDE7DC] flex items-center gap-2"
@@ -1745,10 +1807,11 @@ export default function App() {
             flashChallenges={flashChallenges}
             betJar={couple?.betJar || []}
             weeklyBet={couple?.weeklyBet || ''}
-            streakMinScore={streakMinScore}
-            sharedStreakInfo={sharedStreakInfo}
+            weeklyBetAcceptedBy={weeklyBetAcceptedBy}
+            isWeeklyBetLocked={isWeeklyBetLocked}
             todayKey={todayKey}
             onSaveWeeklyBet={handleSaveWeeklyBet}
+            onAcceptWeeklyBet={handleAcceptWeeklyBet}
             onRedeemBetItem={handleRedeemBetItem}
             onOpenWrapped={() => setActiveModal('wrapped')}
           />
@@ -1902,6 +1965,7 @@ export default function App() {
         <WeeklyWrappedModal
           wrappedData={wrappedData}
           currentBet={couple?.weeklyBet || ''}
+          isWeeklyBetLocked={isWeeklyBetLocked}
           onSaveToJarAndNewBet={handleSaveToJarAndNewBet}
           onClose={() => setActiveModal(null)}
         />
