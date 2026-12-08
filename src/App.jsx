@@ -51,7 +51,9 @@ import {
 } from './utils/dates';
 import {
   CORE_HABITS,
+  MEAL_SLOTS,
   DEFAULT_GOALS,
+  getEatProgress,
   isHabitDone,
   calculateDayScore,
   getHabitWeeklyProgress,
@@ -468,7 +470,6 @@ export default function App() {
     setNoteDraft(activeLog.note || '');
   }, [activeDayKey, activeLog.note]);
 
-  // Estado de aceptación y bloqueo del reto de esta semana
   const weeklyBetAcceptedBy = useMemo(() => {
     if (!couple || couple.weeklyBetWeekId !== currentWeekId) return [];
     return Array.isArray(couple.weeklyBetAcceptedBy)
@@ -589,13 +590,12 @@ export default function App() {
     await updateDayField(
       'eat',
       nextEatValue,
-      `confesó un capricho: "${slipText}" 🍪`,
+      `confesó un pecado: "${slipText}" 🍪`,
       null,
       'slip'
     );
   };
 
-  // Check-in nocturno "Me voy a dormir"
   const handleGoodnightCheckIn = async (timeHHMM) => {
     if (!user) return;
     const bedtime = myGoals.sleepBedtime || '23:30';
@@ -639,7 +639,6 @@ export default function App() {
     }
   };
 
-  // Soporte URL antigua ?pasos= por compatibilidad
   useEffect(() => {
     if (!user || !myProfile || shortcutHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -716,7 +715,6 @@ export default function App() {
     [myLogs, activeDayKey]
   );
 
-  // Retos flash activos (24h) y usados esta semana
   const myFlashUsedThisWeek = useMemo(() => {
     if (!user) return 0;
     return flashChallenges.filter(
@@ -751,7 +749,6 @@ export default function App() {
     );
   }, [flashChallenges, user, nowTick]);
 
-  // Datos para el Resumen Dominical (Weekly Wrapped)
   const wrappedData = useMemo(() => {
     if (!partnerProfile || !user) return null;
     const now = new Date();
@@ -839,7 +836,6 @@ export default function App() {
     couple?.weeklyBet,
   ]);
 
-  // Disparar Resumen Dominical automáticamente domingo >= 19:00 o lunes al abrir
   useEffect(() => {
     if (!wrappedData || wrappedShownForWeek) return;
     const now = new Date();
@@ -873,7 +869,6 @@ export default function App() {
     localStorage.setItem('hd_last_seen_feed', String(now));
   };
 
-  // Guardar estado de ánimo (5 niveles Insight Timer)
   const handleSelectMood = async (moodId) => {
     if (!user) return;
     await setDoc(
@@ -888,7 +883,6 @@ export default function App() {
     showToast('Estado de ánimo guardado');
   };
 
-  // Toggle semana de menstruación
   const handleTogglePeriod = async () => {
     if (!user) return;
     const next = !activeLog.period;
@@ -909,7 +903,6 @@ export default function App() {
     );
   };
 
-  // Guardar micro-nota de 1 línea del día
   const handleSaveDayNote = async (e) => {
     e.preventDefault();
     if (!user) return;
@@ -926,7 +919,6 @@ export default function App() {
     showToast(clean ? 'Nota del día guardada 📝' : 'Nota borrada');
   };
 
-  // Lanzar reto flash 24h (+1 punto extra)
   const handleLaunchFlashChallenge = async (title) => {
     if (!couple?.id || !user || !partnerUid) return;
     const expiresAt = Date.now() + TWENTY_FOUR_HOURS_MS;
@@ -994,7 +986,6 @@ export default function App() {
     }
   };
 
-  // Guardar/proponer reto semanal (solo si NO está bloqueado esta semana)
   const handleSaveWeeklyBet = async (text) => {
     if (!couple?.id || !user) return;
     if (isWeeklyBetLocked) {
@@ -1016,7 +1007,6 @@ export default function App() {
     showToast('Reto propuesto — falta que lo acepte tu pareja 🏆');
   };
 
-  // Aceptar reto semanal (si ambos aceptan, se bloquea toda la semana)
   const handleAcceptWeeklyBet = async () => {
     if (!couple?.id || !user || !couple.weeklyBet?.trim()) return;
     if (isWeeklyBetLocked) return;
@@ -1052,7 +1042,6 @@ export default function App() {
     }
   };
 
-  // Guardar reto ganador en RETOS por cumplir (betJar) y fijar nuevo reto si no está bloqueado
   const handleSaveToJarAndNewBet = async ({ savePrize, nextBet }) => {
     if (!couple?.id || !user) return;
     const currentJar = Array.isArray(couple.betJar) ? [...couple.betJar] : [];
@@ -1094,7 +1083,6 @@ export default function App() {
     );
   };
 
-  // Tachar reto en RETOS por cumplir — cuando ambos confirman, se elimina automáticamente
   const handleToggleChallengeDone = async (itemId) => {
     if (!couple?.id || !user) return;
     const currentJar = Array.isArray(couple.betJar) ? [...couple.betJar] : [];
@@ -1198,13 +1186,13 @@ export default function App() {
         createdAt: serverTimestamp(),
       });
       await pushNotification(
-        'te ha puesto una multa de +2.000 pasos por el capricho 🚩👟',
+        'te ha puesto una multa de +2.000 pasos por el pecado 🚩👟',
         'fine'
       );
       showToast('Multa de +2.000 pasos aplicada 🚩');
     } else {
-      await pushNotification('ha perdonado tu capricho 😇💚', 'cheer');
-      showToast('Capricho perdonado 😇');
+      await pushNotification('ha perdonado tu pecado 😇💚', 'cheer');
+      showToast('Pecado perdonado 😇');
     }
   };
 
@@ -1361,12 +1349,14 @@ export default function App() {
     return <AuthScreen />;
   }
 
+  const myEatProg = getEatProgress(activeLog);
+  const partnerEatProg = getEatProgress(partnerActiveLog);
+
   const getCoreStatusText = (id) => {
     if (id === 'eat') {
       const slips = activeLog.eat?.slips?.length || 0;
-      if (activeLog.eat?.done)
-        return slips ? `Cumplido (${slips} capricho)` : 'Día limpio ✓';
-      return slips ? `${slips} capricho` : 'Pendiente';
+      const base = `${myEatProg.count}/4 comidas${myEatProg.count === 4 ? ' ✓' : ''}`;
+      return slips ? `${base} · ${slips} 🍪` : base;
     }
     if (id === 'sport') {
       if (activeLog.sport?.done)
@@ -1694,6 +1684,25 @@ export default function App() {
                           {getCoreStatusText(habit.id)}
                         </p>
 
+                        {/* 4 mini-ticks visuales (D · C · M · C) en Comer bien */}
+                        {habit.id === 'eat' && (
+                          <div className="flex items-center gap-1 mt-1.5">
+                            {MEAL_SLOTS.map((m) => (
+                              <span
+                                key={m.id}
+                                title={m.label}
+                                className={`w-5 h-5 rounded-full text-[9px] font-extrabold flex items-center justify-center transition-colors ${
+                                  myEatProg.meals[m.id]
+                                    ? 'bg-[#5B7A56] text-white'
+                                    : 'bg-white/60 text-[#7A8A76]'
+                                }`}
+                              >
+                                {m.short}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
                         {habit.id === 'steps' && myActiveFineSteps > 0 && (
                           <span className="inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FCE8E6] text-[#9E2A2B]">
                             +{myActiveFineSteps.toLocaleString('es-ES')} multa 🚩
@@ -1712,11 +1721,21 @@ export default function App() {
                           <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/65 text-[#1F201D]">
                             <span
                               className={`w-1.5 h-1.5 rounded-full ${
-                                partnerDone ? 'bg-[#4E8048]' : 'bg-[#B9B2A6]'
+                                habit.id === 'eat'
+                                  ? partnerEatProg.count > 0
+                                    ? 'bg-[#4E8048]'
+                                    : 'bg-[#B9B2A6]'
+                                  : partnerDone
+                                  ? 'bg-[#4E8048]'
+                                  : 'bg-[#B9B2A6]'
                               }`}
                             />
                             {partnerProfile.firstName}:{' '}
-                            {partnerDone ? 'hecho' : 'pendiente'}
+                            {habit.id === 'eat'
+                              ? `${partnerEatProg.count}/4`
+                              : partnerDone
+                              ? 'hecho'
+                              : 'pendiente'}
                           </div>
                         )}
                       </div>

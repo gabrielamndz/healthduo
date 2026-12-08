@@ -23,11 +23,18 @@ export const DEFAULT_GOALS = {
   weeklyFreq: DEFAULT_WEEKLY_FREQ,
 };
 
+export const MEAL_SLOTS = [
+  { id: 'desayuno', label: 'Desayuno', short: 'D', emoji: '🥐' },
+  { id: 'comida', label: 'Comida', short: 'C', emoji: '🥗' },
+  { id: 'merienda', label: 'Merienda', short: 'M', emoji: '🍎' },
+  { id: 'cena', label: 'Cena', short: 'C', emoji: '🍽️' },
+];
+
 export const CORE_HABITS = [
   {
     id: 'eat',
     title: 'Comer bien',
-    subtitle: 'Sin picoteo ni ultraprocesados',
+    subtitle: '4 comidas al día',
     bg: '#DCE5D8',
     accent: '#5B7A56',
     ringColor: '#8FB289',
@@ -164,11 +171,46 @@ export function getMoodMeta(id) {
   return MOOD_LEVELS.find((m) => m.id === id) || null;
 }
 
+export function getEatProgress(log) {
+  const eat = log?.eat;
+  const emptyMeals = {
+    desayuno: false,
+    comida: false,
+    merienda: false,
+    cena: false,
+  };
+  if (!eat) {
+    return { meals: emptyMeals, count: 0, total: 4, ratio: 0 };
+  }
+  if (eat.meals && typeof eat.meals === 'object') {
+    const meals = {
+      desayuno: Boolean(eat.meals.desayuno),
+      comida: Boolean(eat.meals.comida),
+      merienda: Boolean(eat.meals.merienda),
+      cena: Boolean(eat.meals.cena),
+    };
+    const count = MEAL_SLOTS.reduce(
+      (acc, m) => acc + (meals[m.id] ? 1 : 0),
+      0
+    );
+    return { meals, count, total: 4, ratio: count / 4 };
+  }
+  // Compatibilidad con registros anteriores (solo boolean done)
+  if (eat.done) {
+    return {
+      meals: { desayuno: true, comida: true, merienda: true, cena: true },
+      count: 4,
+      total: 4,
+      ratio: 1,
+    };
+  }
+  return { meals: emptyMeals, count: 0, total: 4, ratio: 0 };
+}
+
 export function timeStringToMinutes(hhmm) {
   if (!hhmm || !hhmm.includes(':')) return null;
   const [h, m] = hhmm.split(':').map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return null;
-  // Horas entre 00:00 y 05:59 cuentan como después de medianoche (24:00 - 29:59)
   const adjustedH = h < 6 ? h + 24 : h;
   return adjustedH * 60 + m;
 }
@@ -199,11 +241,24 @@ export function getFineStepsForUserOnDate(fines = [], uid, dateKey) {
     .reduce((acc, f) => acc + (Number(f.steps) || 0), 0);
 }
 
+export function getHabitCompletionRatio(
+  habitId,
+  log,
+  goals = DEFAULT_GOALS,
+  extraStepsFine = 0
+) {
+  if (!log) return 0;
+  if (habitId === 'eat') {
+    return getEatProgress(log).ratio;
+  }
+  return isHabitDone(habitId, log, goals, extraStepsFine) ? 1 : 0;
+}
+
 export function isHabitDone(habitId, log, goals = DEFAULT_GOALS, extraStepsFine = 0) {
   if (!log) return false;
   switch (habitId) {
     case 'eat':
-      return Boolean(log.eat?.done);
+      return getEatProgress(log).count === 4;
     case 'sport':
       return Boolean(log.sport?.done);
     case 'steps':
@@ -233,7 +288,9 @@ export function getHabitWeeklyProgress(
   for (const k of weekKeys) {
     if (k > dateKey) continue;
     const fineSteps = getFineStepsForUserOnDate(fines, uid, k);
-    if (isHabitDone(id, allLogs[k], goals, fineSteps)) {
+    if (id === 'eat') {
+      doneCount += getEatProgress(allLogs[k]).ratio;
+    } else if (isHabitDone(id, allLogs[k], goals, fineSteps)) {
       doneCount += 1;
     }
   }
@@ -249,7 +306,7 @@ export function getHabitWeeklyProgress(
 
   return {
     target,
-    doneCount,
+    doneCount: Math.round(doneCount * 10) / 10,
     doneToday,
     weeklyGoalMet,
     isFlexibleRest,
@@ -288,7 +345,9 @@ export function calculateDayScore(
   if (log?.restDay) {
     let completed = 0;
     for (const h of allHabits) {
-      if (isHabitDone(h.id, log, goals, fineToday)) completed += 1;
+      if (isHabitDone(h.id, log, goals, h.id === 'steps' ? fineToday : 0)) {
+        completed += 1;
+      }
     }
     return {
       score: 10,
@@ -313,13 +372,20 @@ export function calculateDayScore(
     };
   }
 
-  let completed = 0;
+  let completedFull = 0;
+  let completedPoints = 0;
   let countableTotal = 0;
 
   for (const h of allHabits) {
-    const done = isHabitDone(h.id, log, goals, fineToday);
-    if (done) {
-      completed += 1;
+    const extraFine = h.id === 'steps' ? fineToday : 0;
+    const ratio = getHabitCompletionRatio(h.id, log, goals, extraFine);
+    if (ratio >= 1) {
+      completedFull += 1;
+      completedPoints += 1;
+      countableTotal += 1;
+    } else if (ratio > 0) {
+      // Progreso parcial (ej. 3/4 comidas = 0.75) para que 1 mala comida no hunda el día
+      completedPoints += ratio;
       countableTotal += 1;
     } else if (allLogs && dateKey) {
       const prog = getHabitWeeklyProgress(h, allLogs, goals, dateKey, fines, uid);
@@ -332,7 +398,7 @@ export function calculateDayScore(
   }
 
   const denom = countableTotal > 0 ? countableTotal : allHabits.length;
-  let rawScore = (completed / denom) * 10;
+  let rawScore = (completedPoints / denom) * 10;
 
   // Bonus de pareja (+0.5) si ambos hicieron check-in "Me voy a dormir" antes de su hora objetivo
   let sleepPairBonus = false;
@@ -365,89 +431,13 @@ export function calculateDayScore(
 
   return {
     score: Math.round(rawScore * 10) / 10,
-    completed,
+    completed: completedFull,
     total: allHabits.length,
     countableTotal: denom,
     isRestDay: false,
     bonusPoints,
     sleepPairBonus,
     flashBonus,
-  };
-}
-
-export function calculateSharedStreak({
-  myLogs = {},
-  partnerLogs = {},
-  myCustomHabits = [],
-  partnerCustomHabits = [],
-  myGoals = DEFAULT_GOALS,
-  partnerGoals = DEFAULT_GOALS,
-  fines = [],
-  flashChallenges = [],
-  myUid = null,
-  partnerUid = null,
-  todayKey = getTodayKey(),
-  minScore = 6,
-  maxLookback = 40,
-}) {
-  if (!partnerUid) {
-    return { streak: 0, bothDoneToday: false, myPassToday: false, partnerPassToday: false };
-  }
-
-  const checkDay = (key) => {
-    const myRes = calculateDayScore(myLogs[key], myCustomHabits, myGoals, {
-      allLogs: myLogs,
-      dateKey: key,
-      fines,
-      uid: myUid,
-      partnerLog: partnerLogs[key],
-      partnerGoals,
-      flashChallenges,
-    });
-    const partnerRes = calculateDayScore(
-      partnerLogs[key],
-      partnerCustomHabits,
-      partnerGoals,
-      {
-        allLogs: partnerLogs,
-        dateKey: key,
-        fines,
-        uid: partnerUid,
-        partnerLog: myLogs[key],
-        partnerGoals: myGoals,
-        flashChallenges,
-      }
-    );
-    // Si alguno está en semana de menstruación, se relaja el umbral a 5/10 para no romper racha injustamente
-    const myThreshold = myLogs[key]?.period ? Math.min(5, minScore) : minScore;
-    const partnerThreshold = partnerLogs[key]?.period ? Math.min(5, minScore) : minScore;
-
-    const myPass = myRes.isRestDay || myRes.score >= myThreshold;
-    const partnerPass = partnerRes.isRestDay || partnerRes.score >= partnerThreshold;
-    return { myPass, partnerPass, both: myPass && partnerPass };
-  };
-
-  const todayCheck = checkDay(todayKey);
-  let streak = todayCheck.both ? 1 : 0;
-
-  const todayDate = parseDateKey(todayKey);
-  for (let i = 1; i <= maxLookback; i++) {
-    const dt = new Date(todayDate);
-    dt.setDate(todayDate.getDate() - i);
-    const key = formatDateKey(dt);
-    const res = checkDay(key);
-    if (res.both) {
-      streak += 1;
-    } else {
-      break;
-    }
-  }
-
-  return {
-    streak,
-    bothDoneToday: todayCheck.both,
-    myPassToday: todayCheck.myPass,
-    partnerPassToday: todayCheck.partnerPass,
   };
 }
 
@@ -474,7 +464,10 @@ export function computeAutoCorrelations({
     const log = myLogs[k];
     if (!log) continue;
     const hasActivity =
-      log.eat?.done || log.sport?.done || (log.steps?.count || 0) > 0 || log.sleep?.done;
+      getEatProgress(log).count > 0 ||
+      log.sport?.done ||
+      (log.steps?.count || 0) > 0 ||
+      log.sleep?.done;
     if (!hasActivity) continue;
 
     if (log.sleep?.done) {

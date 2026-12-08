@@ -22,11 +22,13 @@ import {
   Lock,
 } from 'lucide-react';
 import {
+  MEAL_SLOTS,
   SPORTS_LIST,
   SLIP_PRESETS,
   CUSTOM_COLORS,
   DEFAULT_CHEER_MESSAGES,
   FLASH_CHALLENGE_PRESETS,
+  getEatProgress,
   isTimeBeforeOrEqualTarget,
 } from '../utils/habits';
 import { compressImageToDataUrl } from '../utils/images';
@@ -149,30 +151,53 @@ function PhotoProofPicker({ photoData, onPhotoChange, busy, setBusy }) {
 }
 
 export function EatModal({ log, onSave, onSaveSlip, onClose }) {
-  const eat = log?.eat || { done: false, slips: [] };
+  const initialProg = getEatProgress(log);
+  const existingSlips = log?.eat?.slips || [];
+
+  const [meals, setMeals] = useState(initialProg.meals);
   const [slipText, setSlipText] = useState('');
   const [photoData, setPhotoData] = useState(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
-  const handleToggleClean = () => {
-    const nextDone = !eat.done;
-    onSave(
-      { ...eat, done: nextDone },
-      nextDone
-        ? photoData
-          ? 'ha cumplido comiendo bien (con prueba 📸) 🥗'
-          : 'ha cumplido comiendo bien 🥗'
-        : null,
-      nextDone ? photoData : null
-    );
-    onClose();
+  const count = MEAL_SLOTS.reduce((acc, m) => acc + (meals[m.id] ? 1 : 0), 0);
+
+  const toggleMeal = (id) => {
+    setMeals((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleUploadOnlyPhoto = () => {
-    if (!photoData) return;
+  const handleToggleAll = () => {
+    const allDone = count === 4;
+    setMeals({
+      desayuno: !allDone,
+      comida: !allDone,
+      merienda: !allDone,
+      cena: !allDone,
+    });
+  };
+
+  const handleSaveMeals = () => {
+    const newlyTicked = MEAL_SLOTS.filter(
+      (m) => meals[m.id] && !initialProg.meals[m.id]
+    ).map((m) => m.label);
+
+    let msg = null;
+    if (photoData && count === 4) {
+      msg = '¡ha completado las 4/4 comidas bien (con prueba 📸)! 🥗✨';
+    } else if (photoData) {
+      msg = `ha registrado comidas (${count}/4) con prueba 📸🥗`;
+    } else if (count === 4 && initialProg.count < 4) {
+      msg = '¡ha completado las 4/4 comidas bien! 🥗✨';
+    } else if (newlyTicked.length > 0) {
+      msg = `comió bien: ${newlyTicked.join(', ')} (${count}/4) 🥗`;
+    }
+
     onSave(
-      { ...eat, done: true },
-      'subió una prueba de su comida saludable 📸🥗',
+      {
+        done: count === 4,
+        meals,
+        slips: existingSlips,
+      },
+      msg,
       photoData
     );
     onClose();
@@ -185,23 +210,103 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
       hour: '2-digit',
       minute: '2-digit',
     });
-    const nextSlips = [...(eat.slips || []), { text: clean, time: now }];
-    onSaveSlip({ ...eat, slips: nextSlips }, clean);
+    const nextSlips = [...existingSlips, { text: clean, time: now }];
+    onSaveSlip(
+      {
+        done: count === 4,
+        meals,
+        slips: nextSlips,
+      },
+      clean
+    );
     setSlipText('');
   };
 
   const handleRemoveSlip = (idx) => {
-    const nextSlips = (eat.slips || []).filter((_, i) => i !== idx);
-    onSave({ ...eat, slips: nextSlips }, null, null);
+    const nextSlips = existingSlips.filter((_, i) => i !== idx);
+    onSave(
+      {
+        done: count === 4,
+        meals,
+        slips: nextSlips,
+      },
+      null,
+      null
+    );
   };
 
   return (
     <ModalShell
       title="Comer bien"
-      subtitle="Marca tu día limpio, sube una prueba o confiesa un picoteo"
+      subtitle="Marca cada comida buena por separado (cada una suma 25%)"
       bg="#DCE5D8"
       onClose={onClose}
     >
+      {/* 4 ticks de comidas */}
+      <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <p className="text-xs font-extrabold text-[#1F201D]">
+              Comidas de hoy ({count}/4)
+            </p>
+            <p className="text-[11px] text-[#8C877E]">
+              Una mala comida no te hunde el día entero
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleAll}
+            className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FAF7F2] border border-[#E6DFD3] text-[#5B7A56]"
+          >
+            {count === 4 ? 'Limpiar' : 'Todas ✓'}
+          </button>
+        </div>
+
+        {/* Barra de progreso de 4 tramos */}
+        <div className="grid grid-cols-4 gap-1.5 mb-3.5">
+          {MEAL_SLOTS.map((m) => (
+            <div
+              key={m.id}
+              className={`h-2 rounded-full transition-colors ${
+                meals[m.id] ? 'bg-[#7FA878]' : 'bg-[#EFEAE0]'
+              }`}
+            />
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          {MEAL_SLOTS.map((m) => {
+            const active = meals[m.id];
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => toggleMeal(m.id)}
+                className={`flex items-center justify-between px-3.5 py-3 rounded-2xl border transition-all active:scale-[0.98] ${
+                  active
+                    ? 'bg-[#DCE5D8] border-[#B6CBB0] text-[#1F201D]'
+                    : 'bg-[#FAF7F2] border-[#E6DFD3] text-[#5E5951]'
+                }`}
+              >
+                <span className="flex items-center gap-2 text-xs font-extrabold">
+                  <span className="text-base leading-none">{m.emoji}</span>
+                  {m.label}
+                </span>
+                <span
+                  className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
+                    active
+                      ? 'bg-[#1F201D] text-white'
+                      : 'bg-white border border-[#D8D1C5] text-transparent'
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <PhotoProofPicker
         photoData={photoData}
         onPhotoChange={setPhotoData}
@@ -209,37 +314,24 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
         setBusy={setPhotoBusy}
       />
 
-      {eat.done && photoData ? (
-        <button
-          onClick={handleUploadOnlyPhoto}
-          disabled={photoBusy}
-          className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 mb-3 bg-[#1F201D] text-white"
-        >
-          <Camera className="w-4 h-4" />
-          Enviar prueba
-        </button>
-      ) : null}
-
       <button
-        onClick={handleToggleClean}
+        type="button"
+        onClick={handleSaveMeals}
         disabled={photoBusy}
-        className={`w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 mb-5 transition-all ${
-          eat.done ? 'bg-[#5B7A56] text-white' : 'bg-[#1F201D] text-white'
-        }`}
+        className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 mb-5 bg-[#1F201D] text-white active:scale-[0.99] transition-transform"
       >
         <Check className="w-4 h-4" />
-        {eat.done
-          ? 'Día limpio cumplido (pulsa para quitar)'
-          : photoData
-          ? 'Marcar día limpio + enviar prueba ✓'
-          : 'Marcar día comiendo bien ✓'}
+        {photoData
+          ? `Guardar comidas (${count}/4) + prueba 📸`
+          : `Guardar comidas (${count}/4)`}
       </button>
 
+      {/* Pecados / caprichos */}
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC]">
         <div className="flex items-center gap-2 mb-3">
           <Cookie className="w-4 h-4 text-[#9C6245]" />
           <p className="text-xs font-bold uppercase tracking-wider text-[#6F6A61]">
-            ¿Has picado algo? Confiésalo
+            Pecados y caprichos (confiésalo)
           </p>
         </div>
 
@@ -247,6 +339,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
           {SLIP_PRESETS.map((preset) => (
             <button
               key={preset}
+              type="button"
               onClick={() => handleAddSlip(preset)}
               className="text-xs font-medium px-3 py-1.5 rounded-full bg-[#FAF7F2] border border-[#E6DFD3] hover:bg-[#F2DDD0] transition-colors"
             >
@@ -264,6 +357,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
             className="flex-1 px-3.5 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm focus:outline-none focus:border-[#1F201D]"
           />
           <button
+            type="button"
             onClick={() => handleAddSlip(slipText)}
             className="px-4 py-2.5 rounded-2xl bg-[#1F201D] text-white text-xs font-bold"
           >
@@ -271,12 +365,12 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
           </button>
         </div>
 
-        {(eat.slips || []).length > 0 && (
+        {existingSlips.length > 0 && (
           <div className="mt-4 pt-3 border-t border-[#F0EAE0] space-y-2">
             <p className="text-[11px] font-semibold text-[#8C877E]">
-              Caprichos registrados:
+              Pecados registrados:
             </p>
-            {eat.slips.map((s, idx) => (
+            {existingSlips.map((s, idx) => (
               <div
                 key={idx}
                 className="flex items-center justify-between text-xs bg-[#FAF7F2] px-3 py-2 rounded-xl"
@@ -286,6 +380,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
                   <span className="text-[#8C877E]">({s.time})</span>
                 </span>
                 <button
+                  type="button"
                   onClick={() => handleRemoveSlip(idx)}
                   className="text-[#9A948A] hover:text-red-600"
                 >

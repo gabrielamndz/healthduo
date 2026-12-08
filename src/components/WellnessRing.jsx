@@ -1,6 +1,10 @@
 import React from 'react';
 import { Coffee, Sparkles } from 'lucide-react';
-import { CORE_HABITS, isHabitDone } from '../utils/habits';
+import {
+  CORE_HABITS,
+  getHabitCompletionRatio,
+  getEatProgress,
+} from '../utils/habits';
 import { MiniMoodBadge } from './MoodSelector';
 
 export default function WellnessRing({
@@ -30,6 +34,7 @@ export default function WellnessRing({
   const segments = CORE_HABITS;
   const gap = 8;
   const segLen = circumference / segments.length - gap;
+  const eatProg = getEatProgress(todayLog);
 
   return (
     <div className="bg-white/85 backdrop-blur-sm rounded-[30px] p-5 border border-[#EDE7DC] shadow-[0_6px_28px_rgba(31,32,29,0.04)] flex flex-col items-center">
@@ -84,35 +89,48 @@ export default function WellnessRing({
         )}
       </div>
 
-      {/* Anillo */}
+      {/* Anillo con progreso proporcional en Comer bien */}
       <div className="relative flex items-center justify-center my-1">
         <svg width={size} height={size} className="-rotate-90">
           {segments.map((seg, index) => {
-            const done =
-              isRestDay ||
-              isHabitDone(
-                seg.id,
-                todayLog,
-                goals,
-                seg.id === 'steps' ? todayFineSteps : 0
-              );
+            const ratio = isRestDay
+              ? 1
+              : getHabitCompletionRatio(
+                  seg.id,
+                  todayLog,
+                  goals,
+                  seg.id === 'steps' ? todayFineSteps : 0
+                );
             const offset = -(index * (circumference / segments.length));
+            const fillLen = segLen * ratio;
             return (
-              <circle
-                key={seg.id}
-                cx={size / 2}
-                cy={size / 2}
-                r={radius}
-                fill="none"
-                stroke={
-                  isRestDay ? '#EAD07A' : done ? seg.ringColor : '#EFEAE0'
-                }
-                strokeWidth={strokeWidth}
-                strokeLinecap="round"
-                strokeDasharray={`${segLen} ${circumference - segLen}`}
-                strokeDashoffset={offset}
-                className="transition-all duration-500"
-              />
+              <g key={seg.id}>
+                <circle
+                  cx={size / 2}
+                  cy={size / 2}
+                  r={radius}
+                  fill="none"
+                  stroke="#EFEAE0"
+                  strokeWidth={strokeWidth}
+                  strokeLinecap="round"
+                  strokeDasharray={`${segLen} ${circumference - segLen}`}
+                  strokeDashoffset={offset}
+                />
+                {ratio > 0 && (
+                  <circle
+                    cx={size / 2}
+                    cy={size / 2}
+                    r={radius}
+                    fill="none"
+                    stroke={isRestDay ? '#EAD07A' : seg.ringColor}
+                    strokeWidth={strokeWidth}
+                    strokeLinecap="round"
+                    strokeDasharray={`${fillLen} ${circumference - fillLen}`}
+                    strokeDashoffset={offset}
+                    className="transition-all duration-500"
+                  />
+                )}
+              </g>
             );
           })}
         </svg>
@@ -144,21 +162,31 @@ export default function WellnessRing({
       {/* Chips de hábitos */}
       <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2">
         {segments.map((seg) => {
-          const done = isHabitDone(
+          const ratio = getHabitCompletionRatio(
             seg.id,
             todayLog,
             goals,
             seg.id === 'steps' ? todayFineSteps : 0
           );
+          const isPartialEat = seg.id === 'eat' && eatProg.count > 0 && eatProg.count < 4;
           return (
             <span
               key={seg.id}
               className={`text-[11px] px-2.5 py-1 rounded-full font-medium transition-colors ${
-                done ? 'text-[#1F201D]' : 'bg-[#F4EFE6] text-[#9A948A]'
+                ratio > 0 ? 'text-[#1F201D]' : 'bg-[#F4EFE6] text-[#9A948A]'
               }`}
-              style={done ? { backgroundColor: seg.bg } : undefined}
+              style={
+                ratio > 0
+                  ? {
+                      backgroundColor: seg.bg,
+                      opacity: isPartialEat ? 0.82 : 1,
+                    }
+                  : undefined
+              }
             >
-              {seg.title.split(' ')[0]}
+              {isPartialEat
+                ? `Comer ${eatProg.count}/4`
+                : seg.title.split(' ')[0]}
             </span>
           );
         })}

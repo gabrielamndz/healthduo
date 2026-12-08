@@ -23,6 +23,7 @@ import {
   CORE_HABITS,
   calculateDayScore,
   isHabitDone,
+  getEatProgress,
   getHabitWeeklyTarget,
   getFineStepsForUserOnDate,
   computeAutoCorrelations,
@@ -86,7 +87,7 @@ export default function WeeklyView({
   onToggleChallengeDone,
   onOpenWrapped,
 }) {
-  const [viewMode, setViewMode] = useState('week'); // 'week' | 'month'
+  const [viewMode, setViewMode] = useState('week');
   const [showHabitsBreakdown, setShowHabitsBreakdown] = useState(false);
   const [showPendingChallenges, setShowPendingChallenges] = useState(false);
 
@@ -766,28 +767,54 @@ export default function WeeklyView({
                 {CORE_HABITS.map((h) => {
                   const myTarget = getHabitWeeklyTarget(h, myGoals);
                   const partnerTarget = getHabitWeeklyTarget(h, partnerGoals);
-                  const mine = days.filter((d) =>
-                    isHabitDone(
-                      h.id,
-                      myLogs[d.key],
-                      myGoals,
-                      h.id === 'steps'
-                        ? getFineStepsForUserOnDate(fines, myUid, d.key)
-                        : 0
-                    )
-                  ).length;
-                  const theirs = partnerProfile
-                    ? days.filter((d) =>
-                        isHabitDone(
-                          h.id,
-                          partnerLogs[d.key],
-                          partnerGoals,
-                          h.id === 'steps'
-                            ? getFineStepsForUserOnDate(fines, partnerUid, d.key)
-                            : 0
+
+                  let mine = 0;
+                  let theirs = 0;
+                  let myLabel = '';
+                  let theirLabel = '';
+
+                  if (h.id === 'eat') {
+                    const myMeals = days.reduce(
+                      (acc, d) => acc + getEatProgress(myLogs[d.key]).count,
+                      0
+                    );
+                    const partnerMeals = partnerProfile
+                      ? days.reduce(
+                          (acc, d) =>
+                            acc + getEatProgress(partnerLogs[d.key]).count,
+                          0
                         )
-                      ).length
-                    : 0;
+                      : 0;
+                    mine = myMeals / 4;
+                    theirs = partnerMeals / 4;
+                    myLabel = `${myMeals}/${myTarget * 4} comidas`;
+                    theirLabel = `${partnerMeals}/${partnerTarget * 4} comidas`;
+                  } else {
+                    mine = days.filter((d) =>
+                      isHabitDone(
+                        h.id,
+                        myLogs[d.key],
+                        myGoals,
+                        h.id === 'steps'
+                          ? getFineStepsForUserOnDate(fines, myUid, d.key)
+                          : 0
+                      )
+                    ).length;
+                    theirs = partnerProfile
+                      ? days.filter((d) =>
+                          isHabitDone(
+                            h.id,
+                            partnerLogs[d.key],
+                            partnerGoals,
+                            h.id === 'steps'
+                              ? getFineStepsForUserOnDate(fines, partnerUid, d.key)
+                              : 0
+                          )
+                        ).length
+                      : 0;
+                    myLabel = `${mine}/${myTarget}`;
+                    theirLabel = `${theirs}/${partnerTarget}`;
+                  }
 
                   const myRatio = mine / myTarget;
                   const theirRatio = theirs / partnerTarget;
@@ -803,12 +830,12 @@ export default function WeeklyView({
                           {h.title}
                         </p>
                         <p className="text-[11px] text-[#5B574F]">
-                          Tú: <strong>{mine}/{myTarget}</strong>
+                          Tú: <strong>{myLabel}</strong>
                           {partnerProfile && (
                             <>
                               {' '}
                               · {partnerProfile.firstName}:{' '}
-                              <strong>{theirs}/{partnerTarget}</strong>
+                              <strong>{theirLabel}</strong>
                             </>
                           )}
                         </p>
@@ -876,7 +903,7 @@ export default function WeeklyView({
             </div>
           </div>
 
-          {/* 2. Mapa mensual tipo Heatmap (con micro-notas y regla) */}
+          {/* 2. Mapa mensual tipo Heatmap */}
           <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC]">
             <div className="flex items-center justify-between gap-2 mb-3">
               <h3 className="text-sm font-extrabold text-[#1F201D] flex items-center gap-1.5">
@@ -1067,28 +1094,50 @@ export default function WeeklyView({
             {showHabitsBreakdown && (
               <div className="px-5 pb-5 space-y-2.5 border-t border-[#F0EAE0] pt-3.5">
                 {CORE_HABITS.map((h) => {
-                  const mine = last30Keys.filter((k) =>
-                    isHabitDone(
-                      h.id,
-                      myLogs[k],
-                      myGoals,
-                      h.id === 'steps'
-                        ? getFineStepsForUserOnDate(fines, myUid, k)
-                        : 0
-                    )
-                  ).length;
-                  const theirs = partnerProfile
-                    ? last30Keys.filter((k) =>
-                        isHabitDone(
-                          h.id,
-                          partnerLogs[k],
-                          partnerGoals,
-                          h.id === 'steps'
-                            ? getFineStepsForUserOnDate(fines, partnerUid, k)
-                            : 0
+                  let mine = 0;
+                  let theirs = 0;
+                  let myText = '';
+                  let theirText = '';
+
+                  if (h.id === 'eat') {
+                    mine = last30Keys.reduce(
+                      (acc, k) => acc + getEatProgress(myLogs[k]).count,
+                      0
+                    );
+                    theirs = partnerProfile
+                      ? last30Keys.reduce(
+                          (acc, k) => acc + getEatProgress(partnerLogs[k]).count,
+                          0
                         )
-                      ).length
-                    : 0;
+                      : 0;
+                    myText = `${mine} comidas`;
+                    theirText = `${theirs} comidas`;
+                  } else {
+                    mine = last30Keys.filter((k) =>
+                      isHabitDone(
+                        h.id,
+                        myLogs[k],
+                        myGoals,
+                        h.id === 'steps'
+                          ? getFineStepsForUserOnDate(fines, myUid, k)
+                          : 0
+                      )
+                    ).length;
+                    theirs = partnerProfile
+                      ? last30Keys.filter((k) =>
+                          isHabitDone(
+                            h.id,
+                            partnerLogs[k],
+                            partnerGoals,
+                            h.id === 'steps'
+                              ? getFineStepsForUserOnDate(fines, partnerUid, k)
+                              : 0
+                          )
+                        ).length
+                      : 0;
+                    myText = `${mine} días`;
+                    theirText = `${theirs} días`;
+                  }
 
                   return (
                     <div
@@ -1101,12 +1150,12 @@ export default function WeeklyView({
                           {h.title}
                         </p>
                         <p className="text-[11px] text-[#5B574F]">
-                          Tú: <strong>{mine} días</strong>
+                          Tú: <strong>{myText}</strong>
                           {partnerProfile && (
                             <>
                               {' '}
                               · {partnerProfile.firstName}:{' '}
-                              <strong>{theirs} días</strong>
+                              <strong>{theirText}</strong>
                             </>
                           )}
                         </p>
