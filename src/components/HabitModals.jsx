@@ -969,8 +969,8 @@ export function WeeklyWrappedModal({
 
   return (
     <ModalShell
-      title="Weekly Wrapped 🏆"
-      subtitle={`Resumen de la semana (${wrappedData.rangeLabel})`}
+      title="Resumen de la semana 🏆"
+      subtitle={`Semana (${wrappedData.rangeLabel})`}
       bg="#F6E6A8"
       onClose={onClose}
     >
@@ -1002,8 +1002,8 @@ export function WeeklyWrappedModal({
 
       {wrappedData.bet && wrappedData.winnerUid && (
         <div className="bg-[#DCE5D8]/70 border border-[#C6D6C0] rounded-2xl p-3.5 mb-4 text-xs text-[#1F201D]">
-          🎁 Premio en juego: <strong>{wrappedData.bet}</strong> → se añadirá a la{' '}
-          <strong>Hucha de apuestas</strong> para {wrappedData.winnerName}.
+          🎁 Reto en juego: <strong>{wrappedData.bet}</strong> → se guardará en{' '}
+          <strong>RETOS por cumplir</strong> (ganado por {wrappedData.winnerName}).
         </div>
       )}
 
@@ -1034,7 +1034,7 @@ export function WeeklyWrappedModal({
           type="submit"
           className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm"
         >
-          {isWeeklyBetLocked ? 'Guardar en la hucha y cerrar' : 'Empezar nueva semana 🚀'}
+          {isWeeklyBetLocked ? 'Guardar reto y cerrar' : 'Empezar nueva semana 🚀'}
         </button>
       </form>
     </ModalShell>

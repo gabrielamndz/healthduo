@@ -83,11 +83,12 @@ export default function WeeklyView({
   todayKey,
   onSaveWeeklyBet,
   onAcceptWeeklyBet,
-  onRedeemBetItem,
+  onToggleChallengeDone,
   onOpenWrapped,
 }) {
   const [viewMode, setViewMode] = useState('week'); // 'week' | 'month'
   const [showHabitsBreakdown, setShowHabitsBreakdown] = useState(false);
+  const [showPendingChallenges, setShowPendingChallenges] = useState(false);
 
   const [editingBet, setEditingBet] = useState(false);
   const [betDraft, setBetDraft] = useState(weeklyBet || '');
@@ -363,7 +364,7 @@ export default function WeeklyView({
     ]
   );
 
-  const pendingPrizes = (betJar || []).filter((item) => !item.redeemed);
+  const pendingChallenges = (betJar || []).filter((item) => !item.redeemed);
 
   return (
     <div className="space-y-4 pb-28">
@@ -396,7 +397,7 @@ export default function WeeklyView({
       {/* ==================== VISTA DE SEMANA ==================== */}
       {viewMode === 'week' && (
         <>
-          {/* 1. Reto / Apuesta semanal con bloqueo al aceptar ambos */}
+          {/* 1. Reto semanal: solo "ESTA SEMANA" */}
           {partnerProfile && (
             <div className="bg-[#F6E6A8]/75 rounded-[28px] p-4 border border-[#E7D382] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -406,7 +407,7 @@ export default function WeeklyView({
                   ) : (
                     <Trophy className="w-3.5 h-3.5" />
                   )}
-                  Esta semana jugamos por
+                  ESTA SEMANA
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -509,44 +510,130 @@ export default function WeeklyView({
             </div>
           )}
 
-          {/* 1b. Hucha de apuestas pendientes (Premios por cobrar) */}
-          {partnerProfile && pendingPrizes.length > 0 && (
-            <div className="bg-white/90 rounded-[28px] p-4 border border-[#EDE7DC] space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#1F201D] flex items-center gap-1.5">
-                  <Gift className="w-4 h-4 text-[#8C5374]" />
-                  Hucha de apuestas pendientes ({pendingPrizes.length})
-                </span>
-              </div>
-              <div className="space-y-2">
-                {pendingPrizes.map((item) => {
-                  const iWon = item.winnerUid === myUid;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#1F201D] truncate">
-                          {iWon
-                            ? `${partnerProfile.firstName} te debe: ${item.prize}`
-                            : `Le debes a ${partnerProfile.firstName}: ${item.prize}`}
-                        </p>
-                        <p className="text-[10px] text-[#8C877E]">
-                          Semana {item.weekLabel}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onRedeemBetItem(item.id)}
-                        className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-bold shrink-0 active:scale-95 transition-transform"
+          {/* 1b. Recuadro desplegable: RETOS por cumplir */}
+          {partnerProfile && (
+            <div className="bg-white/90 rounded-[28px] border border-[#EDE7DC] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowPendingChallenges((prev) => !prev)}
+                className="w-full px-5 py-4 flex items-center justify-between text-left active:bg-[#FAF7F2] transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-[#EDD5E2]/70 flex items-center justify-center text-[#8C5374] shrink-0">
+                    <Gift className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-extrabold text-[#1F201D]">
+                        RETOS por cumplir
+                      </h3>
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                          pendingChallenges.length > 0
+                            ? 'bg-[#1F201D] text-white'
+                            : 'bg-[#EFEAE0] text-[#7B756C]'
+                        }`}
                       >
-                        Canjeado ✓
-                      </button>
+                        {pendingChallenges.length}
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
+                    <p className="text-[11px] text-[#8C877E] mt-0.5 truncate">
+                      {pendingChallenges.length > 0
+                        ? 'Táchalo al hacerlo · al confirmar los dos se elimina'
+                        : 'Aquí se guardan los retos ganados cada semana'}
+                    </p>
+                  </div>
+                </div>
+                <div className="w-8 h-8 rounded-full bg-[#FAF7F2] border border-[#EAE3D7] flex items-center justify-center text-[#1F201D] shrink-0">
+                  {showPendingChallenges ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </div>
+              </button>
+
+              {showPendingChallenges && (
+                <div className="px-5 pb-5 space-y-2.5 border-t border-[#F0EAE0] pt-3.5">
+                  {pendingChallenges.length === 0 ? (
+                    <p className="text-xs text-[#7B756C] bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl p-3.5 leading-relaxed">
+                      Todavía no hay retos pendientes. Cuando cerréis una semana con ganador (en <strong>Cerrar semana</strong> o con el resumen del domingo/lunes), el reto aparecerá aquí.
+                    </p>
+                  ) : (
+                    pendingChallenges.map((item) => {
+                      const confirmedBy = Array.isArray(item.confirmedBy)
+                        ? item.confirmedBy
+                        : [];
+                      const iConfirmed = Boolean(myUid && confirmedBy.includes(myUid));
+                      const partnerConfirmed = Boolean(
+                        partnerUid && confirmedBy.includes(partnerUid)
+                      );
+                      const iWon = item.winnerUid === myUid;
+
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onToggleChallengeDone(item.id)}
+                          className={`w-full text-left flex items-start gap-3 rounded-2xl p-3.5 border transition-all active:scale-[0.99] ${
+                            iConfirmed
+                              ? 'bg-[#DCE5D8]/45 border-[#C7D8C1]'
+                              : partnerConfirmed
+                              ? 'bg-[#F6E6A8]/40 border-[#E5CF77]'
+                              : 'bg-[#FAF7F2] border-[#EAE3D7]'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${
+                              iConfirmed
+                                ? 'bg-[#1F201D] border-[#1F201D] text-white'
+                                : 'bg-white border-[#C5BEB2]'
+                            }`}
+                          >
+                            {iConfirmed && <Check className="w-3.5 h-3.5" />}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <p
+                              className={`text-xs font-extrabold leading-snug ${
+                                iConfirmed
+                                  ? 'line-through text-[#6F6A61]'
+                                  : 'text-[#1F201D]'
+                              }`}
+                            >
+                              {item.prize}
+                            </p>
+                            <p className="text-[11px] text-[#6F6A61] mt-0.5">
+                              {iWon
+                                ? `Cumple ${partnerProfile.firstName}`
+                                : 'Te toca cumplirlo'}{' '}
+                              · Semana {item.weekLabel}
+                            </p>
+
+                            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                              {iConfirmed && !partnerConfirmed && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-[#3D6A37]">
+                                  Tachado por ti · falta {partnerProfile.firstName}
+                                </span>
+                              )}
+                              {!iConfirmed && partnerConfirmed && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1F201D] text-white">
+                                  {partnerProfile.firstName} ya lo tachó · pulsa para confirmar y eliminar
+                                </span>
+                              )}
+                              {!iConfirmed && !partnerConfirmed && (
+                                <span className="text-[10px] font-semibold text-[#8C877E]">
+                                  Pulsa para tachar cuando esté hecho
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
           )}
 

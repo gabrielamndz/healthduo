@@ -395,7 +395,6 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // Filtrado reactivo en cliente por si pasan las 24h con la app abierta
   const notifications = useMemo(() => {
     const cutoff = nowTick - TWENTY_FOUR_HOURS_MS;
     return rawNotifications.filter((n) => {
@@ -840,7 +839,7 @@ export default function App() {
     couple?.weeklyBet,
   ]);
 
-  // Disparar Weekly Wrapped automáticamente domingo >= 19:00 o lunes al abrir
+  // Disparar Resumen Dominical automáticamente domingo >= 19:00 o lunes al abrir
   useEffect(() => {
     if (!wrappedData || wrappedShownForWeek) return;
     const now = new Date();
@@ -995,7 +994,7 @@ export default function App() {
     }
   };
 
-  // Guardar/proponer reto semanal (solo permitido si aún NO está bloqueado esta semana)
+  // Guardar/proponer reto semanal (solo si NO está bloqueado esta semana)
   const handleSaveWeeklyBet = async (text) => {
     if (!couple?.id || !user) return;
     if (isWeeklyBetLocked) {
@@ -1053,7 +1052,7 @@ export default function App() {
     }
   };
 
-  // Guardar premio en la hucha y fijar nueva apuesta (respeta bloqueo si sigue en la misma semana)
+  // Guardar reto ganador en RETOS por cumplir (betJar) y fijar nuevo reto si no está bloqueado
   const handleSaveToJarAndNewBet = async ({ savePrize, nextBet }) => {
     if (!couple?.id || !user) return;
     const currentJar = Array.isArray(couple.betJar) ? [...couple.betJar] : [];
@@ -1067,6 +1066,7 @@ export default function App() {
           prize: wrappedData.bet,
           winnerUid: wrappedData.winnerUid,
           winnerName: wrappedData.winnerName,
+          confirmedBy: [],
           redeemed: false,
         });
       }
@@ -1087,17 +1087,61 @@ export default function App() {
         'cheer'
       );
     }
-    showToast(isWeeklyBetLocked ? 'Guardado en la hucha ✓' : '¡Nueva semana iniciada! 🚀');
+    showToast(
+      isWeeklyBetLocked
+        ? 'Guardado en RETOS por cumplir ✓'
+        : '¡Nueva semana iniciada! 🚀'
+    );
   };
 
-  const handleRedeemBetItem = async (itemId) => {
-    if (!couple?.id) return;
+  // Tachar reto en RETOS por cumplir — cuando ambos confirman, se elimina automáticamente
+  const handleToggleChallengeDone = async (itemId) => {
+    if (!couple?.id || !user) return;
     const currentJar = Array.isArray(couple.betJar) ? [...couple.betJar] : [];
-    const updated = currentJar.map((item) =>
-      item.id === itemId ? { ...item, redeemed: true, redeemedAt: Date.now() } : item
+    const target = currentJar.find((item) => item.id === itemId);
+    if (!target) return;
+
+    const currentConfirmed = Array.isArray(target.confirmedBy)
+      ? [...target.confirmedBy]
+      : [];
+    const idx = currentConfirmed.indexOf(user.uid);
+    let nextConfirmed;
+    if (idx >= 0) {
+      currentConfirmed.splice(idx, 1);
+      nextConfirmed = currentConfirmed;
+    } else {
+      nextConfirmed = [...currentConfirmed, user.uid];
+    }
+
+    const bothConfirmed = Boolean(
+      partnerUid &&
+        nextConfirmed.includes(user.uid) &&
+        nextConfirmed.includes(partnerUid)
     );
-    await updateDoc(doc(db, 'couples', couple.id), { betJar: updated });
-    showToast('Premio marcado como canjeado ✓');
+
+    if (bothConfirmed) {
+      const filtered = currentJar.filter((item) => item.id !== itemId);
+      await updateDoc(doc(db, 'couples', couple.id), { betJar: filtered });
+      await pushNotification(
+        `confirmó el reto cumplido: "${target.prize}" ✅`,
+        'cheer'
+      );
+      showToast('¡Confirmado por los dos! Reto eliminado ✅');
+    } else {
+      const updated = currentJar.map((item) =>
+        item.id === itemId ? { ...item, confirmedBy: nextConfirmed } : item
+      );
+      await updateDoc(doc(db, 'couples', couple.id), { betJar: updated });
+      if (idx < 0) {
+        await pushNotification(
+          `ha tachado el reto "${target.prize}". Confírmalo para eliminarlo ✓`,
+          'cheer'
+        );
+        showToast('Reto tachado — esperando confirmación de tu pareja');
+      } else {
+        showToast('Reto destachado');
+      }
+    }
   };
 
   const handleSaveCustomCheers = async (list) => {
@@ -1360,7 +1404,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Cabecera superior (sin campana arriba a la derecha) */}
+        {/* Cabecera superior */}
         <header className="flex items-center justify-between pt-2 pb-3 gap-2">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E] capitalize">
@@ -1812,7 +1856,7 @@ export default function App() {
             todayKey={todayKey}
             onSaveWeeklyBet={handleSaveWeeklyBet}
             onAcceptWeeklyBet={handleAcceptWeeklyBet}
-            onRedeemBetItem={handleRedeemBetItem}
+            onToggleChallengeDone={handleToggleChallengeDone}
             onOpenWrapped={() => setActiveModal('wrapped')}
           />
         )}
@@ -1822,10 +1866,6 @@ export default function App() {
             notifications={notifications}
             proofs={proofs}
             myUid={user.uid}
-            partnerProfile={partnerProfile}
-            cheerPresets={couple?.customCheers}
-            onSendCheer={handleQuickCheer}
-            onSavePresets={handleSaveCustomCheers}
             onToggleReaction={handleToggleReaction}
             onResolveSlip={handleResolveSlip}
             onOpenPhoto={setViewerProof}

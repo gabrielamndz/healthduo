@@ -1,60 +1,26 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Bell,
-  Send,
-  Sparkles,
-  X,
   Camera,
   Clock,
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
-import {
-  DEFAULT_CHEER_MESSAGES,
-  FEED_REACTIONS,
-} from '../utils/habits';
+import { FEED_REACTIONS } from '../utils/habits';
 import { formatTimeAgo, formatHoursRemaining } from '../utils/dates';
 
 export default function FeedView({
   notifications,
   proofs = [],
   myUid,
-  partnerProfile,
-  cheerPresets,
-  onSendCheer,
-  onSavePresets,
   onToggleReaction,
   onResolveSlip,
   onOpenPhoto,
 }) {
-  const presets = cheerPresets?.length ? cheerPresets : DEFAULT_CHEER_MESSAGES;
-  const [freeText, setFreeText] = useState('');
-  const [editingPresets, setEditingPresets] = useState(false);
-  const [newPreset, setNewPreset] = useState('');
-
   const proofById = {};
   for (const p of proofs) {
     proofById[p.id] = p;
   }
-
-  const handleSendFree = (e) => {
-    e.preventDefault();
-    if (!freeText.trim()) return;
-    onSendCheer(freeText.trim());
-    setFreeText('');
-  };
-
-  const handleAddPreset = () => {
-    const clean = newPreset.trim();
-    if (!clean) return;
-    onSavePresets([...presets, clean]);
-    setNewPreset('');
-  };
-
-  const handleDeletePreset = (idx) => {
-    const next = presets.filter((_, i) => i !== idx);
-    onSavePresets(next.length ? next : DEFAULT_CHEER_MESSAGES);
-  };
 
   return (
     <div className="space-y-4 pb-28">
@@ -98,119 +64,19 @@ export default function FeedView({
         </div>
       )}
 
-      {/* 2. Ánimos editables + texto libre */}
-      <div className="bg-white/90 rounded-[28px] p-4 border border-[#EDE7DC]">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#C985A8]" />
-            <h3 className="text-sm font-extrabold text-[#1F201D]">
-              {partnerProfile
-                ? `Animar o picar a ${partnerProfile.firstName}`
-                : 'Mensajes de ánimo'}
-            </h3>
-          </div>
-          {partnerProfile && (
-            <button
-              type="button"
-              onClick={() => setEditingPresets(!editingPresets)}
-              className="text-[11px] font-bold text-[#8C5374]"
-            >
-              {editingPresets ? 'Listo' : 'Editar frases'}
-            </button>
-          )}
-        </div>
-
-        {partnerProfile ? (
-          <>
-            <form onSubmit={handleSendFree} className="flex gap-2 mb-3">
-              <input
-                type="text"
-                maxLength={120}
-                value={freeText}
-                onChange={(e) => setFreeText(e.target.value)}
-                placeholder="Escribe un mensaje libre..."
-                className="flex-1 px-3.5 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-xs font-medium focus:outline-none focus:border-[#1F201D]"
-              />
-              <button
-                type="submit"
-                className="px-3.5 py-2.5 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center gap-1"
-              >
-                <Send className="w-3.5 h-3.5" />
-                Enviar
-              </button>
-            </form>
-
-            <div className="flex flex-wrap gap-2">
-              {presets.map((msg, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => {
-                    if (!editingPresets) onSendCheer(msg);
-                  }}
-                  className="text-xs font-semibold px-3 py-1.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] active:scale-95 transition-transform flex items-center gap-1.5"
-                >
-                  <span>{msg}</span>
-                  {editingPresets ? (
-                    <span
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeletePreset(idx);
-                      }}
-                      className="w-4 h-4 rounded-full bg-[#FCE8E6] text-[#9E2A2B] flex items-center justify-center"
-                    >
-                      <X className="w-3 h-3" />
-                    </span>
-                  ) : (
-                    <Send className="w-3 h-3 text-[#8C877E]" />
-                  )}
-                </button>
-              ))}
-            </div>
-
-            {editingPresets && (
-              <div className="flex gap-2 mt-3 pt-3 border-t border-[#F0EAE0]">
-                <input
-                  type="text"
-                  maxLength={60}
-                  value={newPreset}
-                  onChange={(e) => setNewPreset(e.target.value)}
-                  placeholder="Añadir frase o broma vuestra..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E6DFD3] text-xs focus:outline-none focus:border-[#1F201D]"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddPreset}
-                  className="px-3 py-2 rounded-xl bg-[#1F201D] text-white text-xs font-bold"
-                >
-                  Añadir
-                </button>
-              </div>
-            )}
-          </>
-        ) : (
-          <p className="text-xs text-[#7B756C]">
-            Cuando enlaces tu cuenta con tu pareja en <strong>Perfil</strong>, aquí veréis al instante cada hábito completado, pruebas, reacciones, multas y mensajes de ánimo.
-          </p>
-        )}
-      </div>
-
-      {/* 3. Historial en vivo (reset automático cada 24h) */}
+      {/* 2. Historial en vivo */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-sm font-extrabold text-[#1F201D]">
-            Actividad (últimas 24h)
+            Actividad
           </h3>
-          <span className="text-[11px] font-semibold text-[#8C877E]">
-            Se limpia cada 24h
-          </span>
         </div>
 
         {notifications.length === 0 ? (
           <div className="bg-white/70 rounded-[28px] p-8 border border-[#EDE7DC] text-center">
             <Bell className="w-8 h-8 text-[#C5BEB2] mx-auto mb-2" />
             <p className="text-sm font-bold text-[#1F201D]">
-              Sin avisos en las últimas 24h
+              Todavía no hay actividad
             </p>
             <p className="text-xs text-[#8C877E] mt-1">
               Completa un hábito hoy para estrenar el pique.
@@ -250,7 +116,7 @@ export default function FeedView({
                   </span>
                 </div>
 
-                {/* Prueba vinculada (24h) */}
+                {/* Prueba vinculada */}
                 {linkedProof && (
                   <button
                     type="button"
