@@ -31,18 +31,28 @@ import {
   Moon,
   Trash2,
   Heart,
+  Coffee,
+  Camera,
+  Clock,
 } from 'lucide-react';
 import { auth, db } from './firebase';
 import {
   getTodayKey,
-  getLast7Days,
+  getDaysAgoKey,
   formatNiceToday,
+  formatHoursRemaining,
 } from './utils/dates';
 import {
   CORE_HABITS,
   DEFAULT_GOALS,
+  ENERGY_LEVELS,
+  getEnergyMeta,
   isHabitDone,
   calculateDayScore,
+  calculateSharedStreak,
+  getHabitWeeklyProgress,
+  hasUsedRestDayThisWeek,
+  getFineStepsForUserOnDate,
 } from './utils/habits';
 import { sendPushNotification } from './utils/push';
 import AuthScreen from './components/AuthScreen';
@@ -57,6 +67,8 @@ import {
   ScreenModal,
   SleepModal,
   AddHabitModal,
+  CheerModal,
+  PhotoViewerModal,
 } from './components/HabitModals';
 
 const HABIT_ICONS = {
@@ -75,24 +87,42 @@ export default function App() {
   const [couple, setCouple] = useState(null);
   const [partnerProfile, setPartnerProfile] = useState(null);
 
-  const [myWeekLogs, setMyWeekLogs] = useState({});
-  const [partnerWeekLogs, setPartnerWeekLogs] = useState({});
+  const [myLogs, setMyLogs] = useState({});
+  const [partnerLogs, setPartnerLogs] = useState({});
 
   const [myPersonalHabits, setMyPersonalHabits] = useState([]);
   const [sharedHabits, setSharedHabits] = useState([]);
   const [partnerPersonalHabits, setPartnerPersonalHabits] = useState([]);
 
   const [notifications, setNotifications] = useState([]);
+  const [fines, setFines] = useState([]);
+  const [proofs, setProofs] = useState([]);
+
   const [tab, setTab] = useState('today');
   const [activeModal, setActiveModal] = useState(null);
+  const [viewerProof, setViewerProof] = useState(null);
   const [toast, setToast] = useState('');
   const [lastSeenFeedAt, setLastSeenFeedAt] = useState(() => {
     return Number(localStorage.getItem('hd_last_seen_feed') || 0);
   });
 
+  // Auto-actualizar todayKey al cambiar de día (evita bug de fecha congelada en PWA de iPhone)
+  const [todayKey, setTodayKey] = useState(() => getTodayKey());
+  useEffect(() => {
+    const refreshDate = () => {
+      const latest = getTodayKey();
+      setTodayKey((prev) => (prev !== latest ? latest : prev));
+    };
+    document.addEventListener('visibilitychange', refreshDate);
+    const interval = setInterval(refreshDate, 60000);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshDate);
+      clearInterval(interval);
+    };
+  }, []);
+
   const shortcutHandledRef = useRef(false);
-  const todayKey = getTodayKey();
-  const sevenDaysAgoKey = useMemo(() => getLast7Days()[0].key, []);
+  const lookbackStartKey = useMemo(() => getDaysAgoKey(40), [todayKey]);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -160,42 +190,42 @@ export default function App() {
     return () => unsub();
   }, [partnerUid]);
 
-  // 5. Escuchar mis registros de los últimos 7 días
+  // 5. Escuchar mis registros de los últimos 40 días (racha + heatmap mensual)
   useEffect(() => {
     if (!user) return;
     const q = query(
       collection(db, 'users', user.uid, 'dailyLogs'),
-      where('date', '>=', sevenDaysAgoKey)
+      where('date', '>=', lookbackStartKey)
     );
     const unsub = onSnapshot(q, (snap) => {
       const map = {};
       snap.forEach((d) => {
         map[d.id] = d.data();
       });
-      setMyWeekLogs(map);
+      setMyLogs(map);
     });
     return () => unsub();
-  }, [user, sevenDaysAgoKey]);
+  }, [user, lookbackStartKey]);
 
-  // 6. Escuchar registros de mi pareja de los últimos 7 días
+  // 6. Escuchar registros de mi pareja de los últimos 40 días
   useEffect(() => {
     if (!partnerUid) {
-      setPartnerWeekLogs({});
+      setPartnerLogs({});
       return;
     }
     const q = query(
       collection(db, 'users', partnerUid, 'dailyLogs'),
-      where('date', '>=', sevenDaysAgoKey)
+      where('date', '>=', lookbackStartKey)
     );
     const unsub = onSnapshot(q, (snap) => {
       const map = {};
       snap.forEach((d) => {
         map[d.id] = d.data();
       });
-      setPartnerWeekLogs(map);
+      setPartnerLogs(map);
     });
     return () => unsub();
-  }, [partnerUid, sevenDaysAgoKey]);
+  }, [partnerUid, lookbackStartKey]);
 
   // 7. Escuchar hábitos personalizados
   useEffect(() => {
@@ -243,7 +273,7 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // 8. Escuchar notificaciones en tiempo real
+  // 8. Escuchar notificaciones, multas y fotos-prueba (24h)
   useEffect(() => {
     if (!couple?.id) {
       setNotifications([]);
@@ -252,7 +282,7 @@ export default function App() {
     const q = query(
       collection(db, 'couples', couple.id, 'notifications'),
       orderBy('createdAt', 'desc'),
-      limit(40)
+      limit(45)
     );
     const unsub = onSnapshot(q, (snap) => {
       setNotifications(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
@@ -260,8 +290,50 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // Enviar notificación en la app + Push real al iPhone de la pareja
-  const pushNotification = async (message, type = 'habit') => {
+  useEffect(() => {
+    if (!couple?.id) {
+      setFines([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'couples', couple.id, 'fines'),
+      where('date', '>=', lookbackStartKey)
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      setFines(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    return () => unsub();
+  }, [couple?.id, lookbackStartKey]);
+
+  useEffect(() => {
+    if (!couple?.id) {
+      setProofs([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'couples', couple.id, 'proofs'),
+      orderBy('createdAt', 'desc'),
+      limit(15)
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      const now = Date.now();
+      const active = [];
+      snap.docs.forEach((d) => {
+        const data = d.data();
+        if (data.expiresAt && data.expiresAt > now) {
+          active.push({ id: d.id, ...data });
+        } else if (data.expiresAt && data.expiresAt <= now) {
+          // Limpieza automática de fotos caducadas > 24h
+          deleteDoc(doc(db, 'couples', couple.id, 'proofs', d.id)).catch(() => {});
+        }
+      });
+      setProofs(active);
+    });
+    return () => unsub();
+  }, [couple?.id]);
+
+  // Enviar notificación en app + Push real al iPhone de la pareja
+  const pushNotification = async (message, type = 'habit', extra = {}) => {
     if (!couple?.id || !user || !message) return;
     const senderName = myProfile?.firstName || 'Tu pareja';
     try {
@@ -270,13 +342,24 @@ export default function App() {
         senderName,
         message,
         type,
+        dateKey: todayKey,
+        reactions: {},
+        ...extra,
         createdAt: serverTimestamp(),
       });
 
       if (partnerProfile?.pushSubscription?.endpoint) {
+        const title =
+          type === 'cheer'
+            ? 'HealthDuo 💌'
+            : type === 'fine'
+            ? 'HealthDuo 🚩'
+            : type === 'slip'
+            ? 'HealthDuo 🍪'
+            : 'HealthDuo 💚';
         sendPushNotification({
           subscription: partnerProfile.pushSubscription,
-          title: type === 'cheer' ? 'HealthDuo 💌' : 'HealthDuo 💚',
+          title,
           body: `${senderName} ${message}`,
           url: '/',
         });
@@ -286,9 +369,46 @@ export default function App() {
     }
   };
 
-  // Guardar campo de hábito de hoy
-  const updateTodayField = async (field, value, notifyMessage) => {
+  // Subir foto-prueba efímera (24 horas)
+  const savePhotoProof = async (habitId, imageData, caption) => {
+    if (!imageData || !couple?.id || !user) return null;
+    try {
+      const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+      const ref = await addDoc(collection(db, 'couples', couple.id, 'proofs'), {
+        senderUid: user.uid,
+        senderName: myProfile?.firstName || 'Tú',
+        habitId,
+        caption,
+        imageData,
+        dateKey: todayKey,
+        expiresAt,
+        createdAt: serverTimestamp(),
+      });
+      return ref.id;
+    } catch (e) {
+      console.error('Error guardando foto-prueba:', e);
+      return null;
+    }
+  };
+
+  // Guardar campo de hábito de hoy (con soporte opcional de foto-prueba 24h)
+  const updateTodayField = async (
+    field,
+    value,
+    notifyMessage,
+    photoData = null,
+    notifType = 'habit'
+  ) => {
     if (!user) return;
+    let proofId = null;
+    if (photoData) {
+      const caption =
+        field === 'sport'
+          ? `${value.type || 'Deporte'} (${value.minutes || 30} min)`
+          : 'Comida saludable';
+      proofId = await savePhotoProof(field, photoData, caption);
+    }
+
     const logRef = doc(db, 'users', user.uid, 'dailyLogs', todayKey);
     await setDoc(
       logRef,
@@ -300,9 +420,24 @@ export default function App() {
       { merge: true }
     );
     if (notifyMessage) {
-      await pushNotification(notifyMessage, 'habit');
+      await pushNotification(
+        notifyMessage,
+        notifType,
+        proofId ? { proofId } : {}
+      );
       showToast('¡Guardado y avisado a tu pareja!');
     }
+  };
+
+  // Confesar capricho (type = 'slip' para activar botones Perdonar / Multa)
+  const handleSaveSlip = async (nextEatValue, slipText) => {
+    await updateTodayField(
+      'eat',
+      nextEatValue,
+      `confesó un capricho: "${slipText}" 🍪`,
+      null,
+      'slip'
+    );
   };
 
   // 9. Soporte automático para Atajo de Apple Salud (?pasos=10420)
@@ -313,7 +448,9 @@ export default function App() {
     if (rawSteps !== null) {
       shortcutHandledRef.current = true;
       const num = Math.max(0, Math.round(Number(rawSteps) || 0));
-      const goal = myProfile.goals?.stepsGoal || 10000;
+      const baseGoal = myProfile.goals?.stepsGoal || 10000;
+      const extraFine = getFineStepsForUserOnDate(fines, user.uid, todayKey);
+      const goal = baseGoal + extraFine;
       updateTodayField(
         'steps',
         { count: num, done: num >= goal },
@@ -325,7 +462,7 @@ export default function App() {
         window.history.replaceState({}, document.title, window.location.pathname);
       });
     }
-  }, [user, myProfile]);
+  }, [user, myProfile, fines, todayKey]);
 
   const myCustomHabits = useMemo(
     () => [...sharedHabits, ...myPersonalHabits],
@@ -337,16 +474,72 @@ export default function App() {
     [sharedHabits, partnerPersonalHabits]
   );
 
-  const todayLog = myWeekLogs[todayKey] || {};
-  const partnerTodayLog = partnerWeekLogs[todayKey] || {};
+  const todayLog = myLogs[todayKey] || {};
+  const partnerTodayLog = partnerLogs[todayKey] || {};
   const myGoals = myProfile?.goals || DEFAULT_GOALS;
   const partnerGoals = partnerProfile?.goals || DEFAULT_GOALS;
 
-  const myScoreObj = calculateDayScore(todayLog, myCustomHabits, myGoals);
+  const myTodayFineSteps = useMemo(
+    () => getFineStepsForUserOnDate(fines, user?.uid, todayKey),
+    [fines, user?.uid, todayKey]
+  );
+  const partnerTodayFineSteps = useMemo(
+    () => getFineStepsForUserOnDate(fines, partnerUid, todayKey),
+    [fines, partnerUid, todayKey]
+  );
+
+  const myScoreObj = calculateDayScore(todayLog, myCustomHabits, myGoals, {
+    allLogs: myLogs,
+    dateKey: todayKey,
+    fines,
+    uid: user?.uid,
+  });
   const partnerScoreObj = calculateDayScore(
     partnerTodayLog,
     partnerCustomHabits,
-    partnerGoals
+    partnerGoals,
+    {
+      allLogs: partnerLogs,
+      dateKey: todayKey,
+      fines,
+      uid: partnerUid,
+    }
+  );
+
+  const streakMinScore = couple?.streakMinScore || 6;
+  const sharedStreakInfo = useMemo(
+    () =>
+      calculateSharedStreak({
+        myLogs,
+        partnerLogs,
+        myCustomHabits,
+        partnerCustomHabits,
+        myGoals,
+        partnerGoals,
+        fines,
+        myUid: user?.uid,
+        partnerUid,
+        todayKey,
+        minScore: streakMinScore,
+      }),
+    [
+      myLogs,
+      partnerLogs,
+      myCustomHabits,
+      partnerCustomHabits,
+      myGoals,
+      partnerGoals,
+      fines,
+      user?.uid,
+      partnerUid,
+      todayKey,
+      streakMinScore,
+    ]
+  );
+
+  const restWeekStatus = useMemo(
+    () => hasUsedRestDayThisWeek(myLogs, todayKey),
+    [myLogs, todayKey]
   );
 
   const unreadCount = useMemo(() => {
@@ -363,6 +556,137 @@ export default function App() {
     const now = Date.now();
     setLastSeenFeedAt(now);
     localStorage.setItem('hd_last_seen_feed', String(now));
+  };
+
+  // Energía diaria (baja / normal / a tope)
+  const handleCycleEnergy = async () => {
+    if (!user) return;
+    const order = ['low', 'normal', 'high'];
+    const curIdx = order.indexOf(todayLog.energy);
+    const nextEnergy = order[(curIdx + 1) % order.length];
+    const meta = getEnergyMeta(nextEnergy);
+
+    await setDoc(
+      doc(db, 'users', user.uid, 'dailyLogs', todayKey),
+      {
+        date: todayKey,
+        energy: nextEnergy,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    showToast(`Energía de hoy: ${meta.emoji} ${meta.label}`);
+  };
+
+  // Comodín de día libre (1 por semana)
+  const handleToggleRestDay = async () => {
+    if (!user) return;
+    const currentlyRest = Boolean(todayLog.restDay);
+
+    if (!currentlyRest && restWeekStatus.used && !restWeekStatus.isToday) {
+      showToast('Ya usaste tu comodín de día libre esta semana');
+      return;
+    }
+
+    await setDoc(
+      doc(db, 'users', user.uid, 'dailyLogs', todayKey),
+      {
+        date: todayKey,
+        restDay: !currentlyRest,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    if (!currentlyRest) {
+      await pushNotification(
+        'ha activado su comodín de día libre esta semana 🏖️',
+        'rest'
+      );
+      showToast('Comodín activado: hoy tu media está a salvo 🏖️');
+    } else {
+      showToast('Comodín desactivado');
+    }
+  };
+
+  // Apuesta semanal editable
+  const handleSaveWeeklyBet = async (text) => {
+    if (!couple?.id) return;
+    await updateDoc(doc(db, 'couples', couple.id), {
+      weeklyBet: text,
+      weeklyBetUpdatedAt: serverTimestamp(),
+    });
+    if (text) {
+      await pushNotification(`cambió la apuesta de la semana: "${text}" 🏆`, 'cheer');
+    }
+    showToast('Apuesta semanal guardada 🏆');
+  };
+
+  // Frases de ánimo editables
+  const handleSaveCustomCheers = async (list) => {
+    if (!couple?.id) return;
+    await updateDoc(doc(db, 'couples', couple.id), {
+      customCheers: list,
+    });
+    showToast('Frases de ánimo actualizadas');
+  };
+
+  // Reacciones rápidas en el feed
+  const handleToggleReaction = async (notifId, emoji) => {
+    if (!couple?.id || !user) return;
+    const notif = notifications.find((n) => n.id === notifId);
+    if (!notif) return;
+
+    const currentReactions = { ...(notif.reactions || {}) };
+    const list = Array.isArray(currentReactions[emoji])
+      ? [...currentReactions[emoji]]
+      : [];
+    const idx = list.indexOf(user.uid);
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      list.push(user.uid);
+    }
+    currentReactions[emoji] = list;
+
+    await updateDoc(doc(db, 'couples', couple.id, 'notifications', notifId), {
+      reactions: currentReactions,
+    });
+  };
+
+  // Perdonar capricho o poner multa de +2.000 pasos
+  const handleResolveSlip = async (notif, action) => {
+    if (!couple?.id || !user || !myProfile) return;
+    const byName = myProfile.firstName || 'Tu pareja';
+
+    await updateDoc(doc(db, 'couples', couple.id, 'notifications', notif.id), {
+      resolution: {
+        type: action,
+        byName,
+        steps: action === 'fine' ? 2000 : 0,
+        at: Date.now(),
+      },
+    });
+
+    if (action === 'fine') {
+      const targetDate = notif.dateKey || todayKey;
+      await addDoc(collection(db, 'couples', couple.id, 'fines'), {
+        date: targetDate,
+        targetUid: notif.senderUid,
+        steps: 2000,
+        byUid: user.uid,
+        byName,
+        createdAt: serverTimestamp(),
+      });
+      await pushNotification(
+        'te ha puesto una multa de +2.000 pasos por el capricho 🚩👟',
+        'fine'
+      );
+      showToast('Multa de +2.000 pasos aplicada 🚩');
+    } else {
+      await pushNotification('ha perdonado tu capricho de hoy 😇💚', 'cheer');
+      showToast('Capricho perdonado 😇');
+    }
   };
 
   // Enlazar pareja mediante código
@@ -386,6 +710,8 @@ export default function App() {
 
       const coupleDoc = await addDoc(collection(db, 'couples'), {
         members: [data.uid, user.uid],
+        weeklyBet: 'Quien pierda paga el café ☕',
+        streakMinScore: 6,
         createdAt: serverTimestamp(),
       });
 
@@ -401,6 +727,7 @@ export default function App() {
         senderName: myProfile.firstName,
         message: 'se ha unido a la pareja. ¡Empieza el pique sano! 💚',
         type: 'cheer',
+        reactions: {},
         createdAt: serverTimestamp(),
       });
 
@@ -511,6 +838,8 @@ export default function App() {
     return <AuthScreen />;
   }
 
+  const myEnergyMeta = getEnergyMeta(todayLog.energy);
+
   const getCoreStatusText = (id) => {
     if (id === 'eat') {
       const slips = todayLog.eat?.slips?.length || 0;
@@ -524,7 +853,8 @@ export default function App() {
     }
     if (id === 'steps') {
       const count = todayLog.steps?.count || 0;
-      return `${count.toLocaleString('es-ES')} / ${(myGoals.stepsGoal || 10000).toLocaleString('es-ES')}`;
+      const goal = (myGoals.stepsGoal || 10000) + myTodayFineSteps;
+      return `${count.toLocaleString('es-ES')} / ${goal.toLocaleString('es-ES')}`;
     }
     if (id === 'screen') {
       if (todayLog.screen?.done) return `≤ ${myGoals.screenLimitHours}h cumplido ✓`;
@@ -548,19 +878,39 @@ export default function App() {
           </div>
         )}
 
-        <header className="flex items-center justify-between pt-2 pb-4">
-          <div>
+        {/* Cabecera superior con estado de energía diario */}
+        <header className="flex items-center justify-between pt-2 pb-4 gap-2">
+          <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E] capitalize">
               {formatNiceToday()}
             </p>
-            <h1 className="text-xl font-extrabold tracking-tight text-[#1F201D]">
-              Hola, {myProfile?.firstName || 'HealthDuo'}
-            </h1>
+            <div className="flex items-center gap-2 mt-0.5">
+              <h1 className="text-xl font-extrabold tracking-tight text-[#1F201D] truncate">
+                Hola, {myProfile?.firstName || 'HealthDuo'}
+              </h1>
+              <button
+                type="button"
+                onClick={handleCycleEnergy}
+                title="Pulsa para cambiar tu nivel de energía hoy"
+                className="px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 border border-[#E6DFD3] active:scale-95 transition-transform shrink-0"
+                style={{
+                  backgroundColor: myEnergyMeta ? myEnergyMeta.bg : '#FFFFFF',
+                  color: myEnergyMeta ? myEnergyMeta.text : '#7B756C',
+                }}
+              >
+                <span>{myEnergyMeta ? myEnergyMeta.emoji : '🔋'}</span>
+                <span>{myEnergyMeta ? myEnergyMeta.label : 'Energía'}</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={() => handleQuickCheer()}
+              onClick={() =>
+                partnerProfile
+                  ? setActiveModal('cheer')
+                  : (setTab('profile'), showToast('Enlaza tu cuenta con tu pareja primero'))
+              }
               className="px-3.5 py-2 rounded-full bg-[#EDD5E2] text-[#1F201D] text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-transform"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#8C5374]" />
@@ -609,35 +959,101 @@ export default function App() {
               score={myScoreObj.score}
               completed={myScoreObj.completed}
               total={myScoreObj.total}
+              isRestDay={myScoreObj.isRestDay}
               todayLog={todayLog}
               goals={myGoals}
+              todayFineSteps={myTodayFineSteps}
               partnerName={partnerProfile?.firstName}
               partnerScore={partnerScoreObj.score}
+              partnerIsRestDay={partnerScoreObj.isRestDay}
+              partnerEnergy={partnerTodayLog.energy}
+              sharedStreak={sharedStreakInfo.streak}
+              weeklyBet={couple?.weeklyBet}
+              onOpenBet={() => setTab('week')}
             />
 
+            {/* Tira rápida de fotos-prueba (24h) si hay alguna hoy */}
+            {proofs.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                {proofs.slice(0, 6).map((proof) => (
+                  <button
+                    key={proof.id}
+                    type="button"
+                    onClick={() => setViewerProof(proof)}
+                    className="flex items-center gap-2 bg-white/90 border border-[#EDE7DC] rounded-2xl p-1.5 pr-3 shrink-0 active:scale-95 transition-transform"
+                  >
+                    <img
+                      src={proof.imageData}
+                      alt={proof.caption}
+                      className="w-9 h-9 rounded-xl object-cover"
+                    />
+                    <div className="text-left">
+                      <p className="text-[11px] font-extrabold text-[#1F201D] leading-tight">
+                        {proof.senderUid === user.uid ? 'Tu foto' : proof.senderName}
+                      </p>
+                      <p className="text-[10px] text-[#7B756C] flex items-center gap-0.5">
+                        <Camera className="w-2.5 h-2.5" />
+                        {proof.caption}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Grid de hábitos */}
             <div>
               <div className="flex items-center justify-between px-1 mb-2.5">
                 <h2 className="text-sm font-extrabold text-[#1F201D]">
                   Hábitos de hoy
                 </h2>
-                <span className="text-[11px] font-semibold text-[#8C877E]">
-                  Pulsa para registrar
-                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleRestDay}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 transition-all ${
+                    todayLog.restDay
+                      ? 'bg-[#F6E6A8] text-[#6E5611]'
+                      : restWeekStatus.used
+                      ? 'bg-[#EFEAE0] text-[#9A948A]'
+                      : 'bg-white border border-[#E6DFD3] text-[#5E5951]'
+                  }`}
+                >
+                  <Coffee className="w-3 h-3" />
+                  {todayLog.restDay
+                    ? 'Día libre activo 🏖️'
+                    : restWeekStatus.used
+                    ? 'Comodín usado'
+                    : 'Comodín día libre'}
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 {CORE_HABITS.map((habit) => {
                   const Icon = HABIT_ICONS[habit.id];
-                  const done = isHabitDone(habit.id, todayLog, myGoals);
+                  const extraFine = habit.id === 'steps' ? myTodayFineSteps : 0;
+                  const done = isHabitDone(habit.id, todayLog, myGoals, extraFine);
                   const partnerDone = partnerProfile
-                    ? isHabitDone(habit.id, partnerTodayLog, partnerGoals)
+                    ? isHabitDone(
+                        habit.id,
+                        partnerTodayLog,
+                        partnerGoals,
+                        habit.id === 'steps' ? partnerTodayFineSteps : 0
+                      )
                     : false;
+                  const weekProg = getHabitWeeklyProgress(
+                    habit,
+                    myLogs,
+                    myGoals,
+                    todayKey,
+                    fines,
+                    user.uid
+                  );
 
                   return (
                     <button
                       key={habit.id}
                       onClick={() => setActiveModal(habit.id)}
-                      className="text-left rounded-[26px] p-4 flex flex-col justify-between min-h-[148px] active:scale-[0.98] transition-transform relative overflow-hidden"
+                      className="text-left rounded-[26px] p-4 flex flex-col justify-between min-h-[154px] active:scale-[0.98] transition-transform relative overflow-hidden"
                       style={{ backgroundColor: habit.bg }}
                     >
                       <div className="flex items-center justify-between w-full">
@@ -647,28 +1063,49 @@ export default function App() {
                             style={{ color: habit.accent }}
                           />
                         </div>
-                        <div
-                          className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
-                            done
-                              ? 'bg-[#1F201D] text-white'
-                              : 'bg-white/65 text-[#1F201D]'
-                          }`}
-                        >
-                          {done ? (
-                            <Check className="w-3.5 h-3.5" />
-                          ) : (
-                            <ArrowUpRight className="w-3.5 h-3.5" />
+                        <div className="flex items-center gap-1">
+                          {weekProg.target < 7 && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white/70 text-[#1F201D]">
+                              {weekProg.doneCount}/{weekProg.target}
+                            </span>
                           )}
+                          <div
+                            className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                              done
+                                ? 'bg-[#1F201D] text-white'
+                                : 'bg-white/65 text-[#1F201D]'
+                            }`}
+                          >
+                            {done ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="mt-4">
+                      <div className="mt-3">
                         <h3 className="text-sm font-extrabold text-[#1F201D] leading-tight">
                           {habit.title}
                         </h3>
                         <p className="text-[11px] font-medium text-[#524E47] mt-0.5">
                           {getCoreStatusText(habit.id)}
                         </p>
+
+                        {habit.id === 'steps' && myTodayFineSteps > 0 && (
+                          <span className="inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FCE8E6] text-[#9E2A2B]">
+                            +{myTodayFineSteps.toLocaleString('es-ES')} multa 🚩
+                          </span>
+                        )}
+
+                        {weekProg.isFlexibleRest && !done && (
+                          <p className="text-[10px] font-semibold text-[#5B7A56] mt-0.5">
+                            {weekProg.weeklyGoalMet
+                              ? 'Meta semanal cumplida ✓'
+                              : 'Descanso sin penalizar'}
+                          </p>
+                        )}
 
                         {partnerProfile && (
                           <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/65 text-[#1F201D]">
@@ -692,6 +1129,14 @@ export default function App() {
                     habit.shared && partnerProfile
                       ? isHabitDone(habit.id, partnerTodayLog, partnerGoals)
                       : false;
+                  const weekProg = getHabitWeeklyProgress(
+                    habit,
+                    myLogs,
+                    myGoals,
+                    todayKey,
+                    fines,
+                    user.uid
+                  );
 
                   return (
                     <div
@@ -699,13 +1144,20 @@ export default function App() {
                       onClick={() => handleToggleCustomHabit(habit)}
                       role="button"
                       tabIndex={0}
-                      className="text-left rounded-[26px] p-4 flex flex-col justify-between min-h-[148px] active:scale-[0.98] transition-transform cursor-pointer"
+                      className="text-left rounded-[26px] p-4 flex flex-col justify-between min-h-[154px] active:scale-[0.98] transition-transform cursor-pointer"
                       style={{ backgroundColor: habit.bg || '#F6E6A8' }}
                     >
                       <div className="flex items-center justify-between w-full">
-                        <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-white/65 text-[#1F201D]">
-                          {habit.shared ? 'Pareja' : 'Mío'}
-                        </span>
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-white/65 text-[#1F201D]">
+                            {habit.shared ? 'Pareja' : 'Mío'}
+                          </span>
+                          {weekProg.target < 7 && (
+                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-white/65 text-[#1F201D]">
+                              {weekProg.doneCount}/{weekProg.target}
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-1">
                           <button
                             onClick={(e) => handleDeleteCustomHabit(habit, e)}
@@ -726,13 +1178,20 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="mt-4">
+                      <div className="mt-3">
                         <h3 className="text-sm font-extrabold text-[#1F201D] leading-tight">
                           {habit.title}
                         </h3>
                         <p className="text-[11px] font-medium text-[#524E47] mt-0.5 line-clamp-1">
                           {habit.subtitle}
                         </p>
+                        {weekProg.isFlexibleRest && !done && (
+                          <p className="text-[10px] font-semibold text-[#5B7A56] mt-0.5">
+                            {weekProg.weeklyGoalMet
+                              ? 'Meta semanal ✓'
+                              : 'Descanso ok'}
+                          </p>
+                        )}
                         {habit.shared && partnerProfile && (
                           <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/65 text-[#1F201D]">
                             <span
@@ -757,19 +1216,33 @@ export default function App() {
           <WeeklyView
             myProfile={myProfile}
             partnerProfile={partnerProfile}
-            myWeekLogs={myWeekLogs}
-            partnerWeekLogs={partnerWeekLogs}
+            myUid={user.uid}
+            partnerUid={partnerUid}
+            myLogs={myLogs}
+            partnerLogs={partnerLogs}
             myCustomHabits={myCustomHabits}
             partnerCustomHabits={partnerCustomHabits}
+            fines={fines}
+            weeklyBet={couple?.weeklyBet || ''}
+            streakMinScore={streakMinScore}
+            sharedStreakInfo={sharedStreakInfo}
+            todayKey={todayKey}
+            onSaveWeeklyBet={handleSaveWeeklyBet}
           />
         )}
 
         {tab === 'feed' && (
           <FeedView
             notifications={notifications}
+            proofs={proofs}
             myUid={user.uid}
             partnerProfile={partnerProfile}
+            cheerPresets={couple?.customCheers}
             onSendCheer={handleQuickCheer}
+            onSavePresets={handleSaveCustomCheers}
+            onToggleReaction={handleToggleReaction}
+            onResolveSlip={handleResolveSlip}
+            onOpenPhoto={setViewerProof}
           />
         )}
 
@@ -777,6 +1250,7 @@ export default function App() {
           <ProfileView
             myProfile={myProfile}
             partnerProfile={partnerProfile}
+            myCustomHabits={myCustomHabits}
             onLinkPartner={handleLinkPartner}
             onSaveGoals={handleSaveGoals}
             onSavePushSubscription={handleSavePushSubscription}
@@ -786,6 +1260,7 @@ export default function App() {
         )}
       </div>
 
+      {/* Barra inferior flotante */}
       <div className="fixed bottom-0 inset-x-0 z-40 px-4 pb-4 safe-bottom pointer-events-none">
         <nav className="max-w-md mx-auto bg-[#1F201D] text-white rounded-[30px] px-4 py-2.5 flex items-center justify-between shadow-[0_12px_34px_rgba(31,32,29,0.28)] pointer-events-auto">
           <button
@@ -805,7 +1280,7 @@ export default function App() {
             }`}
           >
             <BarChart3 className="w-5 h-5" />
-            <span className="text-[10px] font-semibold">Semana</span>
+            <span className="text-[10px] font-semibold">Resumen</span>
           </button>
 
           <button
@@ -841,17 +1316,19 @@ export default function App() {
         </nav>
       </div>
 
+      {/* Modales */}
       {activeModal === 'eat' && (
         <EatModal
           log={todayLog}
-          onSave={(val, msg) => updateTodayField('eat', val, msg)}
+          onSave={(val, msg, photo) => updateTodayField('eat', val, msg, photo, 'habit')}
+          onSaveSlip={handleSaveSlip}
           onClose={() => setActiveModal(null)}
         />
       )}
       {activeModal === 'sport' && (
         <SportModal
           log={todayLog}
-          onSave={(val, msg) => updateTodayField('sport', val, msg)}
+          onSave={(val, msg, photo) => updateTodayField('sport', val, msg, photo, 'habit')}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -859,6 +1336,7 @@ export default function App() {
         <StepsModal
           log={todayLog}
           goals={myGoals}
+          fineSteps={myTodayFineSteps}
           onSave={(val, msg) => updateTodayField('steps', val, msg)}
           onClose={() => setActiveModal(null)}
         />
@@ -884,6 +1362,21 @@ export default function App() {
           hasPartner={Boolean(partnerProfile)}
           onCreate={handleCreateCustomHabit}
           onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'cheer' && (
+        <CheerModal
+          partnerName={partnerProfile?.firstName}
+          cheerPresets={couple?.customCheers}
+          onSendCheer={handleQuickCheer}
+          onSavePresets={handleSaveCustomCheers}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {viewerProof && (
+        <PhotoViewerModal
+          proof={viewerProof}
+          onClose={() => setViewerProof(null)}
         />
       )}
     </div>

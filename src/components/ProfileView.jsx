@@ -11,13 +11,19 @@ import {
   BellRing,
   Send,
   Loader2,
+  Calendar,
 } from 'lucide-react';
-import { DEFAULT_GOALS } from '../utils/habits';
+import {
+  CORE_HABITS,
+  DEFAULT_GOALS,
+  getHabitWeeklyTarget,
+} from '../utils/habits';
 import { subscribeDeviceToPush } from '../utils/push';
 
 export default function ProfileView({
   myProfile,
   partnerProfile,
+  myCustomHabits = [],
   onLinkPartner,
   onSaveGoals,
   onSavePushSubscription,
@@ -44,16 +50,29 @@ export default function ProfileView({
   const [sleepHoursGoal, setSleepHoursGoal] = useState(
     goals.sleepHoursGoal || 8
   );
+  const [weeklyFreq, setWeeklyFreq] = useState(() => {
+    const init = {};
+    for (const h of CORE_HABITS) {
+      init[h.id] = getHabitWeeklyTarget(h, goals);
+    }
+    return init;
+  });
   const [savedToast, setSavedToast] = useState(false);
 
   useEffect(() => {
     if (myProfile?.goals) {
-      setStepsGoal(myProfile.goals.stepsGoal || 10000);
-      setScreenLimitHours(myProfile.goals.screenLimitHours ?? 4);
-      setSleepBedtime(myProfile.goals.sleepBedtime || '23:30');
-      setSleepHoursGoal(myProfile.goals.sleepHoursGoal || 8);
+      const g = myProfile.goals;
+      setStepsGoal(g.stepsGoal || 10000);
+      setScreenLimitHours(g.screenLimitHours ?? 4);
+      setSleepBedtime(g.sleepBedtime || '23:30');
+      setSleepHoursGoal(g.sleepHoursGoal || 8);
+      const nextFreq = {};
+      for (const h of [...CORE_HABITS, ...myCustomHabits]) {
+        nextFreq[h.id] = getHabitWeeklyTarget(h, g);
+      }
+      setWeeklyFreq(nextFreq);
     }
-  }, [myProfile]);
+  }, [myProfile, myCustomHabits]);
 
   const handleCopy = () => {
     if (!myProfile?.inviteCode) return;
@@ -87,7 +106,7 @@ export default function ProfileView({
         await onSavePushSubscription(res.subscription);
         setPushMsg({
           type: 'ok',
-          text: '¡Notificaciones activadas en este iPhone! Pulsa "Probar aviso" para comprobarlo.',
+          text: '¡Notificaciones activadas en este iPhone! Pulsa "Probar" para comprobarlo.',
         });
       }
     } catch (err) {
@@ -120,6 +139,7 @@ export default function ProfileView({
       screenLimitHours: Math.max(0.5, Number(screenLimitHours) || 4),
       sleepBedtime: sleepBedtime || '23:30',
       sleepHoursGoal: Math.max(4, Number(sleepHoursGoal) || 8),
+      weeklyFreq,
     });
     setSavedToast(true);
     setTimeout(() => setSavedToast(false), 2200);
@@ -127,6 +147,7 @@ export default function ProfileView({
 
   const hasPush = Boolean(myProfile?.pushSubscription?.endpoint);
   const partnerHasPush = Boolean(partnerProfile?.pushSubscription?.endpoint);
+  const allHabitsForFreq = [...CORE_HABITS, ...myCustomHabits];
 
   return (
     <div className="space-y-4 pb-28">
@@ -169,7 +190,7 @@ export default function ProfileView({
         </div>
 
         <p className="text-xs text-[#4C5C6E] leading-relaxed">
-          Recibe un aviso en la pantalla bloqueada cada vez que tu pareja complete un hábito, confiese un capricho o te envíe ánimos.
+          Recibe un aviso en la pantalla bloqueada cada vez que tu pareja complete un hábito, confiese un capricho, ponga una multa o te envíe ánimos.
         </p>
 
         {partnerProfile && (
@@ -314,7 +335,7 @@ export default function ProfileView({
         )}
       </div>
 
-      {/* Objetivos personales configurables */}
+      {/* Objetivos personales + Frecuencia semanal por hábito */}
       <form
         onSubmit={handleGoalsSubmit}
         className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4"
@@ -378,6 +399,53 @@ export default function ProfileView({
               onChange={(e) => setSleepHoursGoal(e.target.value)}
               className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
             />
+          </div>
+        </div>
+
+        {/* Frecuencia semanal individual */}
+        <div className="pt-3 border-t border-[#F0EAE0] space-y-2.5">
+          <div className="flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5 text-[#5B7A56]" />
+            <h4 className="text-xs font-extrabold text-[#1F201D]">
+              Mi frecuencia semanal (días / semana)
+            </h4>
+          </div>
+          <p className="text-[11px] text-[#8C877E] leading-snug">
+            Si eliges menos de 7 días (ej. deporte 4/7), tus días de descanso no te bajarán la puntuación.
+          </p>
+
+          <div className="space-y-2">
+            {allHabitsForFreq.map((h) => {
+              const val = weeklyFreq[h.id] ?? getHabitWeeklyTarget(h, goals);
+              return (
+                <div
+                  key={h.id}
+                  className="flex items-center justify-between bg-[#FAF7F2] px-3 py-2 rounded-2xl border border-[#EDE7DC]"
+                >
+                  <span className="text-xs font-bold text-[#1F201D] truncate pr-2">
+                    {h.title}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() =>
+                          setWeeklyFreq((prev) => ({ ...prev, [h.id]: n }))
+                        }
+                        className={`w-6 h-6 rounded-lg text-[10px] font-extrabold transition-colors ${
+                          val === n
+                            ? 'bg-[#1F201D] text-white'
+                            : 'bg-white text-[#7B756C] border border-[#E6DFD3]'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 

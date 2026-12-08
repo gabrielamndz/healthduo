@@ -9,9 +9,20 @@ export function formatDateKey(date) {
   return `${y}-${m}-${d}`;
 }
 
-export function getLast7Days() {
+export function parseDateKey(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function getDaysAgoKey(daysAgo) {
+  const dt = new Date();
+  dt.setDate(dt.getDate() - daysAgo);
+  return formatDateKey(dt);
+}
+
+export function getLast7Days(baseKey = getTodayKey()) {
   const days = [];
-  const today = new Date();
+  const today = parseDateKey(baseKey);
   const shortNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   for (let i = 6; i >= 0; i--) {
     const dt = new Date(today);
@@ -26,11 +37,72 @@ export function getLast7Days() {
   return days;
 }
 
+// Semana calendario en España: Lunes a Domingo para cualquier fecha
+export function getWeekKeysForDate(dateKey = getTodayKey()) {
+  const dt = parseDateKey(dateKey);
+  const day = dt.getDay(); // 0=Dom, 1=Lun ... 6=Sab
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const monday = new Date(dt);
+  monday.setDate(dt.getDate() + diffToMonday);
+
+  const keys = [];
+  for (let i = 0; i < 7; i++) {
+    const cur = new Date(monday);
+    cur.setDate(monday.getDate() + i);
+    keys.push(formatDateKey(cur));
+  }
+  return keys;
+}
+
+export function getRemainingWeekDaysIncluding(dateKey = getTodayKey()) {
+  const weekKeys = getWeekKeysForDate(dateKey);
+  const idx = weekKeys.indexOf(dateKey);
+  if (idx === -1) return 1;
+  return 7 - idx;
+}
+
+// Cuadrícula mensual tipo GitHub: 5 semanas completas alineadas Lunes -> Domingo
+export function getMonthlyHeatmapGrid(baseKey = getTodayKey(), weeks = 5) {
+  const today = parseDateKey(baseKey);
+  const todayStr = formatDateKey(today);
+  const day = today.getDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const currentMonday = new Date(today);
+  currentMonday.setDate(today.getDate() + diffToMonday);
+
+  const startMonday = new Date(currentMonday);
+  startMonday.setDate(currentMonday.getDate() - (weeks - 1) * 7);
+
+  const cells = [];
+  for (let i = 0; i < weeks * 7; i++) {
+    const cur = new Date(startMonday);
+    cur.setDate(startMonday.getDate() + i);
+    const key = formatDateKey(cur);
+    cells.push({
+      key,
+      dayNum: cur.getDate(),
+      monthShort: cur.toLocaleDateString('es-ES', { month: 'short' }),
+      isFuture: key > todayStr,
+      isToday: key === todayStr,
+    });
+  }
+  return cells;
+}
+
 export function formatNiceToday() {
   return new Date().toLocaleDateString('es-ES', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
+  });
+}
+
+export function formatShortDate(key) {
+  const dt = parseDateKey(key);
+  return dt.toLocaleDateString('es-ES', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
   });
 }
 
@@ -45,6 +117,14 @@ export function formatTimeAgo(timestamp) {
   if (diffH < 24) return `hace ${diffH} h`;
   const diffD = Math.floor(diffH / 24);
   return `hace ${diffD} d`;
+}
+
+export function formatHoursRemaining(expiresAtMs) {
+  if (!expiresAtMs) return '';
+  const diffMs = Math.max(0, expiresAtMs - Date.now());
+  const hrs = Math.ceil(diffMs / (1000 * 60 * 60));
+  if (hrs <= 1) return '< 1h';
+  return `${hrs}h`;
 }
 
 export function generateInviteCode() {

@@ -11,12 +11,21 @@ import {
   Trash2,
   ExternalLink,
   Copy,
+  Camera,
+  Send,
+  Sparkles,
+  Clock,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import {
   SPORTS_LIST,
   SLIP_PRESETS,
   CUSTOM_COLORS,
+  DEFAULT_CHEER_MESSAGES,
 } from '../utils/habits';
+import { compressImageToDataUrl } from '../utils/images';
+import { formatHoursRemaining } from '../utils/dates';
 
 function ModalShell({ title, subtitle, bg, onClose, children }) {
   return (
@@ -59,14 +68,107 @@ function ModalShell({ title, subtitle, bg, onClose, children }) {
   );
 }
 
-export function EatModal({ log, onSave, onClose }) {
+function PhotoProofPicker({ photoData, onPhotoChange, busy, setBusy }) {
+  const [err, setErr] = useState('');
+
+  const handleFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErr('');
+    setBusy(true);
+    try {
+      const compressed = await compressImageToDataUrl(file, 640, 0.66);
+      onPhotoChange(compressed);
+    } catch (error) {
+      setErr(error.message || 'No se pudo procesar la foto.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xs font-bold text-[#1F201D] flex items-center gap-1.5">
+          <Camera className="w-4 h-4 text-[#5B7A56]" />
+          Foto-prueba rápida (opcional · 24h)
+        </span>
+        {photoData && (
+          <button
+            type="button"
+            onClick={() => onPhotoChange(null)}
+            className="text-[11px] font-semibold text-[#9E2A2B]"
+          >
+            Quitar
+          </button>
+        )}
+      </div>
+
+      {photoData ? (
+        <div className="relative rounded-2xl overflow-hidden border border-[#E6DFD3]">
+          <img
+            src={photoData}
+            alt="Foto prueba"
+            className="w-full h-44 object-cover"
+          />
+          <span className="absolute bottom-2 right-2 text-[10px] font-bold bg-black/65 text-white px-2.5 py-1 rounded-full">
+            Desaparece en 24h
+          </span>
+        </div>
+      ) : (
+        <label className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl border border-dashed border-[#CFC7B9] bg-[#FAF7F2] text-xs font-semibold text-[#5E5951] cursor-pointer active:scale-[0.99] transition-transform">
+          {busy ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Comprimiendo foto...
+            </>
+          ) : (
+            <>
+              <Camera className="w-4 h-4" />
+              Hacer foto o elegir de la galería
+            </>
+          )}
+          <input
+            type="file"
+            accept="image/*"
+            onChange={handleFile}
+            className="hidden"
+            disabled={busy}
+          />
+        </label>
+      )}
+
+      {err && <p className="text-[11px] font-semibold text-[#9E2A2B] mt-2">{err}</p>}
+    </div>
+  );
+}
+
+export function EatModal({ log, onSave, onSaveSlip, onClose }) {
   const eat = log?.eat || { done: false, slips: [] };
   const [slipText, setSlipText] = useState('');
+  const [photoData, setPhotoData] = useState(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const handleToggleClean = () => {
+    const nextDone = !eat.done;
     onSave(
-      { ...eat, done: !eat.done },
-      !eat.done ? 'ha cumplido hoy comiendo bien 🥗' : null
+      { ...eat, done: nextDone },
+      nextDone
+        ? photoData
+          ? 'ha cumplido hoy comiendo bien (con foto-prueba 📸) 🥗'
+          : 'ha cumplido hoy comiendo bien 🥗'
+        : null,
+      nextDone ? photoData : null
+    );
+    onClose();
+  };
+
+  const handleUploadOnlyPhoto = () => {
+    if (!photoData) return;
+    onSave(
+      { ...eat, done: true },
+      'subió foto-prueba de su comida saludable 📸🥗',
+      photoData
     );
     onClose();
   };
@@ -79,35 +181,53 @@ export function EatModal({ log, onSave, onClose }) {
       minute: '2-digit',
     });
     const nextSlips = [...(eat.slips || []), { text: clean, time: now }];
-    onSave(
-      { ...eat, slips: nextSlips },
-      `confesó un capricho: "${clean}" 🍪`
-    );
+    onSaveSlip({ ...eat, slips: nextSlips }, clean);
     setSlipText('');
   };
 
   const handleRemoveSlip = (idx) => {
     const nextSlips = (eat.slips || []).filter((_, i) => i !== idx);
-    onSave({ ...eat, slips: nextSlips }, null);
+    onSave({ ...eat, slips: nextSlips }, null, null);
   };
 
   return (
     <ModalShell
       title="Comer bien"
-      subtitle="Marca tu día limpio o confiesa un picoteo"
+      subtitle="Marca tu día limpio, sube foto-prueba o confiesa un picoteo"
       bg="#DCE5D8"
       onClose={onClose}
     >
+      <PhotoProofPicker
+        photoData={photoData}
+        onPhotoChange={setPhotoData}
+        busy={photoBusy}
+        setBusy={setPhotoBusy}
+      />
+
+      {eat.done && photoData ? (
+        <button
+          onClick={handleUploadOnlyPhoto}
+          disabled={photoBusy}
+          className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 mb-3 bg-[#1F201D] text-white"
+        >
+          <Camera className="w-4 h-4" />
+          Enviar foto-prueba de hoy
+        </button>
+      ) : null}
+
       <button
         onClick={handleToggleClean}
+        disabled={photoBusy}
         className={`w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 mb-5 transition-all ${
-          eat.done
-            ? 'bg-[#5B7A56] text-white'
-            : 'bg-[#1F201D] text-white'
+          eat.done ? 'bg-[#5B7A56] text-white' : 'bg-[#1F201D] text-white'
         }`}
       >
         <Check className="w-4 h-4" />
-        {eat.done ? 'Día limpio cumplido (pulsa para quitar)' : 'Marcar día comiendo bien ✓'}
+        {eat.done
+          ? 'Día limpio cumplido (pulsa para quitar)'
+          : photoData
+          ? 'Marcar día limpio + enviar foto ✓'
+          : 'Marcar día comiendo bien ✓'}
       </button>
 
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC]">
@@ -179,17 +299,22 @@ export function SportModal({ log, onSave, onClose }) {
   const sport = log?.sport || { done: false, type: 'Gym', minutes: 45 };
   const [selected, setSelected] = useState(sport.type || 'Gym');
   const [minutes, setMinutes] = useState(sport.minutes || 45);
+  const [photoData, setPhotoData] = useState(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const handleSave = () => {
     onSave(
       { done: true, type: selected, minutes: Number(minutes) || 30 },
-      `ha hecho deporte: ${selected} (${minutes} min) 💪`
+      photoData
+        ? `ha hecho deporte: ${selected} (${minutes} min) con foto-prueba 📸💪`
+        : `ha hecho deporte: ${selected} (${minutes} min) 💪`,
+      photoData
     );
     onClose();
   };
 
   const handleUndo = () => {
-    onSave({ done: false, type: '', minutes: 0 }, null);
+    onSave({ done: false, type: '', minutes: 0 }, null, null);
     onClose();
   };
 
@@ -201,7 +326,7 @@ export function SportModal({ log, onSave, onClose }) {
       onClose={onClose}
     >
       <p className="text-xs font-bold text-[#6F6A61] mb-2">Elige actividad</p>
-      <div className="flex flex-wrap gap-2 mb-5">
+      <div className="flex flex-wrap gap-2 mb-4">
         {SPORTS_LIST.map((item) => (
           <button
             key={item}
@@ -218,7 +343,7 @@ export function SportModal({ log, onSave, onClose }) {
       </div>
 
       <p className="text-xs font-bold text-[#6F6A61] mb-2">Duración (minutos)</p>
-      <div className="flex gap-2 mb-5">
+      <div className="flex gap-2 mb-4">
         {[20, 30, 45, 60, 90].map((m) => (
           <button
             key={m}
@@ -234,12 +359,22 @@ export function SportModal({ log, onSave, onClose }) {
         ))}
       </div>
 
+      <PhotoProofPicker
+        photoData={photoData}
+        onPhotoChange={setPhotoData}
+        busy={photoBusy}
+        setBusy={setPhotoBusy}
+      />
+
       <button
         onClick={handleSave}
+        disabled={photoBusy}
         className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm flex items-center justify-center gap-2"
       >
         <Dumbbell className="w-4 h-4" />
-        Registrar {selected} ({minutes} min)
+        {photoData
+          ? `Registrar ${selected} + foto 📸`
+          : `Registrar ${selected} (${minutes} min)`}
       </button>
 
       {sport.done && (
@@ -254,8 +389,9 @@ export function SportModal({ log, onSave, onClose }) {
   );
 }
 
-export function StepsModal({ log, goals, onSave, onClose }) {
-  const goal = goals?.stepsGoal || 10000;
+export function StepsModal({ log, goals, fineSteps = 0, onSave, onClose }) {
+  const baseGoal = goals?.stepsGoal || 10000;
+  const totalGoal = baseGoal + fineSteps;
   const current = log?.steps?.count || 0;
   const [val, setVal] = useState(String(current));
   const [showGuide, setShowGuide] = useState(false);
@@ -267,11 +403,11 @@ export function StepsModal({ log, goals, onSave, onClose }) {
 
   const applySteps = (num) => {
     const clean = Math.max(0, Math.round(Number(num) || 0));
-    const justHitGoal = current < goal && clean >= goal;
+    const justHitGoal = current < totalGoal && clean >= totalGoal;
     onSave(
-      { count: clean, done: clean >= goal },
+      { count: clean, done: clean >= totalGoal },
       justHitGoal
-        ? `¡ha completado los ${goal.toLocaleString('es-ES')} pasos diarios! 👟🔥`
+        ? `¡ha completado los ${totalGoal.toLocaleString('es-ES')} pasos diarios! 👟🔥`
         : null
     );
     onClose();
@@ -283,15 +419,26 @@ export function StepsModal({ log, goals, onSave, onClose }) {
     setTimeout(() => setCopiedUrl(false), 2000);
   };
 
-  const pct = Math.min(100, Math.round(((Number(val) || 0) / goal) * 100));
+  const pct = Math.min(100, Math.round(((Number(val) || 0) / totalGoal) * 100));
 
   return (
     <ModalShell
-      title={`${goal.toLocaleString('es-ES')} pasos diarios`}
-      subtitle="Registra tus pasos o conéctalo con Apple Salud"
+      title={`${totalGoal.toLocaleString('es-ES')} pasos diarios`}
+      subtitle={
+        fineSteps > 0
+          ? `Base ${baseGoal.toLocaleString('es-ES')} + ${fineSteps.toLocaleString('es-ES')} por multa 🚩`
+          : 'Registra tus pasos o conéctalo con Apple Salud'
+      }
       bg="#DCE4EC"
       onClose={onClose}
     >
+      {fineSteps > 0 && (
+        <div className="mb-3 bg-[#FCE8E6] border border-[#F5C6C2] rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-[#9E2A2B]">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          Tienes una multa activa de +{fineSteps.toLocaleString('es-ES')} pasos hoy por un capricho.
+        </div>
+      )}
+
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
         <div className="flex items-end justify-between mb-2">
           <span className="text-3xl font-extrabold text-[#1F201D]">
@@ -331,7 +478,7 @@ export function StepsModal({ log, goals, onSave, onClose }) {
           </button>
           <button
             type="button"
-            onClick={() => setVal(String(goal))}
+            onClick={() => setVal(String(totalGoal))}
             className="py-2 rounded-xl bg-[#DCE4EC] text-[#1F201D] text-xs font-bold"
           >
             Meta ✓
@@ -347,7 +494,6 @@ export function StepsModal({ log, goals, onSave, onClose }) {
         Guardar pasos
       </button>
 
-      {/* Guía real de Apple Salud vía Atajos (iOS Shortcuts) */}
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC]">
         <button
           type="button"
@@ -392,7 +538,7 @@ export function StepsModal({ log, goals, onSave, onClose }) {
               </button>
             </div>
             <p className="text-[11px] text-[#8C877E]">
-              Al abrirse ese enlace, HealthDuo guarda automáticamente tus pasos del día y avisa a tu pareja si pasas de {goal.toLocaleString('es-ES')}.
+              Al abrirse ese enlace, HealthDuo guarda automáticamente tus pasos del día y avisa a tu pareja si pasas de {totalGoal.toLocaleString('es-ES')}.
             </p>
           </div>
         )}
@@ -540,6 +686,7 @@ export function AddHabitModal({ hasPartner, onCreate, onClose }) {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [colorIdx, setColorIdx] = useState(0);
+  const [weeklyTarget, setWeeklyTarget] = useState(7);
   const [shared, setShared] = useState(Boolean(hasPartner));
 
   const handleSubmit = (e) => {
@@ -551,6 +698,7 @@ export function AddHabitModal({ hasPartner, onCreate, onClose }) {
       subtitle: subtitle.trim() || 'Hábito personalizado',
       bg: chosen.bg,
       accent: chosen.accent,
+      weeklyTarget,
       shared: hasPartner ? shared : false,
     });
     onClose();
@@ -559,7 +707,7 @@ export function AddHabitModal({ hasPartner, onCreate, onClose }) {
   return (
     <ModalShell
       title="Nuevo hábito"
-      subtitle="Personaliza vuestra rutina diaria"
+      subtitle="Personaliza vuestra rutina y cuántos días por semana toca"
       bg={CUSTOM_COLORS[colorIdx].bg}
       onClose={onClose}
     >
@@ -591,6 +739,37 @@ export function AddHabitModal({ hasPartner, onCreate, onClose }) {
             placeholder="Ej. Antes de dormir sin móvil"
             className="w-full px-3.5 py-3 rounded-2xl bg-white border border-[#E6DFD3] text-sm focus:outline-none focus:border-[#1F201D]"
           />
+        </div>
+
+        {/* Frecuencia semanal */}
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="text-xs font-bold text-[#6F6A61]">
+              Frecuencia semanal
+            </label>
+            <span className="text-xs font-extrabold text-[#1F201D]">
+              {weeklyTarget === 7 ? 'Todos los días (7/7)' : `${weeklyTarget} días / semana`}
+            </span>
+          </div>
+          <div className="grid grid-cols-7 gap-1.5">
+            {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setWeeklyTarget(n)}
+                className={`py-2.5 rounded-xl text-xs font-extrabold transition-all ${
+                  weeklyTarget === n
+                    ? 'bg-[#1F201D] text-white'
+                    : 'bg-white border border-[#E6DFD3] text-[#6F6A61]'
+                }`}
+              >
+                {n}d
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-[#8C877E] mt-1.5">
+            Si pones menos de 7 días, descansar no te bajará la nota. Cada uno puede ajustar su frecuencia en Perfil.
+          </p>
         </div>
 
         <div>
@@ -650,5 +829,171 @@ export function AddHabitModal({ hasPartner, onCreate, onClose }) {
         </button>
       </form>
     </ModalShell>
+  );
+}
+
+export function CheerModal({
+  partnerName,
+  cheerPresets,
+  onSendCheer,
+  onSavePresets,
+  onClose,
+}) {
+  const presets = cheerPresets?.length ? cheerPresets : DEFAULT_CHEER_MESSAGES;
+  const [customText, setCustomText] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [newPreset, setNewPreset] = useState('');
+
+  const handleSendCustom = (e) => {
+    e.preventDefault();
+    if (!customText.trim()) return;
+    onSendCheer(customText.trim());
+    onClose();
+  };
+
+  const handleAddPreset = () => {
+    const clean = newPreset.trim();
+    if (!clean) return;
+    onSavePresets([...presets, clean]);
+    setNewPreset('');
+  };
+
+  const handleRemovePreset = (idx) => {
+    const next = presets.filter((_, i) => i !== idx);
+    onSavePresets(next.length ? next : DEFAULT_CHEER_MESSAGES);
+  };
+
+  return (
+    <ModalShell
+      title={partnerName ? `Animar a ${partnerName}` : 'Enviar ánimo'}
+      subtitle="Escribe algo vuestro o elige una frase rápida"
+      bg="#EDD5E2"
+      onClose={onClose}
+    >
+      <form onSubmit={handleSendCustom} className="flex gap-2 mb-4">
+        <input
+          type="text"
+          maxLength={120}
+          value={customText}
+          onChange={(e) => setCustomText(e.target.value)}
+          placeholder="Escribe un mensaje personalizado..."
+          className="flex-1 px-3.5 py-3 rounded-2xl bg-white border border-[#E6DFD3] text-sm focus:outline-none focus:border-[#1F201D]"
+        />
+        <button
+          type="submit"
+          className="px-4 py-3 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center gap-1.5"
+        >
+          <Send className="w-3.5 h-3.5" />
+          Enviar
+        </button>
+      </form>
+
+      <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC]">
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-xs font-bold text-[#1F201D] flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-[#8C5374]" />
+            Frases rápidas
+          </span>
+          <button
+            type="button"
+            onClick={() => setEditing(!editing)}
+            className="text-[11px] font-bold text-[#8C5374]"
+          >
+            {editing ? 'Listo' : 'Editar frases'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {presets.map((msg, idx) => (
+            <div key={idx} className="inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!editing) {
+                    onSendCheer(msg);
+                    onClose();
+                  }
+                }}
+                className="text-xs font-semibold px-3 py-2 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] flex items-center gap-1.5 active:scale-95 transition-transform"
+              >
+                <span>{msg}</span>
+                {editing ? (
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemovePreset(idx);
+                    }}
+                    className="w-4 h-4 rounded-full bg-[#FCE8E6] text-[#9E2A2B] flex items-center justify-center"
+                  >
+                    <X className="w-3 h-3" />
+                  </span>
+                ) : (
+                  <Send className="w-3 h-3 text-[#8C877E]" />
+                )}
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {editing && (
+          <div className="flex gap-2 mt-3 pt-3 border-t border-[#F0EAE0]">
+            <input
+              type="text"
+              maxLength={60}
+              value={newPreset}
+              onChange={(e) => setNewPreset(e.target.value)}
+              placeholder="Añadir broma o frase vuestra..."
+              className="flex-1 px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E6DFD3] text-xs focus:outline-none focus:border-[#1F201D]"
+            />
+            <button
+              type="button"
+              onClick={handleAddPreset}
+              className="px-3 py-2 rounded-xl bg-[#1F201D] text-white text-xs font-bold"
+            >
+              Añadir
+            </button>
+          </div>
+        )}
+      </div>
+    </ModalShell>
+  );
+}
+
+export function PhotoViewerModal({ proof, onClose }) {
+  if (!proof) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md bg-[#1F201D] rounded-[30px] overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-4 py-3 text-white">
+          <div>
+            <p className="text-sm font-extrabold">{proof.senderName}</p>
+            <p className="text-[11px] text-[#C7C2B8]">{proof.caption}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/15 flex items-center gap-1">
+              <Clock className="w-3 h-3" />
+              {formatHoursRemaining(proof.expiresAt)}
+            </span>
+            <button
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+        <img
+          src={proof.imageData}
+          alt={proof.caption}
+          className="w-full max-h-[70vh] object-contain bg-black"
+        />
+      </div>
+    </div>
   );
 }

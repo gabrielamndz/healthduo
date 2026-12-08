@@ -1,16 +1,24 @@
 import React from 'react';
-import { CORE_HABITS, isHabitDone } from '../utils/habits';
+import { Flame, Coffee } from 'lucide-react';
+import { CORE_HABITS, isHabitDone, getEnergyMeta } from '../utils/habits';
 
 export default function WellnessRing({
   score,
   completed,
   total,
+  isRestDay,
   todayLog,
   goals,
+  todayFineSteps = 0,
   partnerName,
   partnerScore,
+  partnerIsRestDay,
+  partnerEnergy,
+  sharedStreak = 0,
+  weeklyBet = '',
+  onOpenBet,
 }) {
-  const size = 196;
+  const size = 192;
   const strokeWidth = 17;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -18,34 +26,70 @@ export default function WellnessRing({
   const segments = CORE_HABITS;
   const gap = 8;
   const segLen = circumference / segments.length - gap;
+  const partnerEnergyMeta = getEnergyMeta(partnerEnergy);
 
   return (
-    <div className="bg-white/80 backdrop-blur-sm rounded-[30px] p-5 border border-[#EDE7DC] shadow-[0_6px_28px_rgba(31,32,29,0.04)] flex flex-col items-center">
-      <div className="w-full flex items-center justify-between mb-2">
+    <div className="bg-white/85 backdrop-blur-sm rounded-[30px] p-5 border border-[#EDE7DC] shadow-[0_6px_28px_rgba(31,32,29,0.04)] flex flex-col items-center">
+      {/* Fila superior: estado y pareja */}
+      <div className="w-full flex items-start justify-between gap-2 mb-2">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E]">
-            Puntuación de hoy
+            {isRestDay ? 'Comodín activado' : 'Puntuación de hoy'}
           </p>
           <p className="text-sm font-semibold text-[#1F201D]">
-            {completed} de {total} hábitos completados
+            {isRestDay
+              ? 'Día libre protegido 🏖️'
+              : `${completed} de ${total} hábitos completados`}
           </p>
+          {sharedStreak > 0 && partnerName && (
+            <span className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F6E6A8]/80 text-[#7A6017]">
+              <Flame className="w-3 h-3" />
+              Racha juntos: {sharedStreak} {sharedStreak === 1 ? 'día' : 'días'}
+            </span>
+          )}
         </div>
+
         {partnerName && (
-          <div className="bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3 py-1.5 text-right">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8C877E]">
-              {partnerName}
-            </p>
+          <div className="bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3 py-1.5 text-right shrink-0">
+            <div className="flex items-center justify-end gap-1">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8C877E]">
+                {partnerName}
+              </p>
+              {partnerEnergyMeta && (
+                <span
+                  title={`Energía de ${partnerName}: ${partnerEnergyMeta.label} (${partnerEnergyMeta.partnerHint})`}
+                  className="text-xs leading-none"
+                >
+                  {partnerEnergyMeta.emoji}
+                </span>
+              )}
+            </div>
             <p className="text-sm font-extrabold text-[#1F201D]">
-              {partnerScore.toFixed(1)} <span className="text-[11px] font-medium text-[#8C877E]">/ 10</span>
+              {partnerIsRestDay ? (
+                <span className="text-xs font-bold text-[#8E7324]">Día libre 🏖️</span>
+              ) : (
+                <>
+                  {partnerScore.toFixed(1)}{' '}
+                  <span className="text-[11px] font-medium text-[#8C877E]">/ 10</span>
+                </>
+              )}
             </p>
           </div>
         )}
       </div>
 
+      {/* Anillo */}
       <div className="relative flex items-center justify-center my-1">
         <svg width={size} height={size} className="-rotate-90">
           {segments.map((seg, index) => {
-            const done = isHabitDone(seg.id, todayLog, goals);
+            const done =
+              isRestDay ||
+              isHabitDone(
+                seg.id,
+                todayLog,
+                goals,
+                seg.id === 'steps' ? todayFineSteps : 0
+              );
             const offset = -(index * (circumference / segments.length));
             return (
               <circle
@@ -54,7 +98,13 @@ export default function WellnessRing({
                 cy={size / 2}
                 r={radius}
                 fill="none"
-                stroke={done ? seg.ringColor : '#EFEAE0'}
+                stroke={
+                  isRestDay
+                    ? '#EAD07A'
+                    : done
+                    ? seg.ringColor
+                    : '#EFEAE0'
+                }
                 strokeWidth={strokeWidth}
                 strokeLinecap="round"
                 strokeDasharray={`${segLen} ${circumference - segLen}`}
@@ -66,25 +116,43 @@ export default function WellnessRing({
         </svg>
 
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-[44px] leading-none font-extrabold tracking-tight text-[#1F201D]">
-            {score.toFixed(1)}
-          </span>
-          <span className="text-xs font-medium text-[#8C877E] mt-1">
-            Health Score
-          </span>
+          {isRestDay ? (
+            <>
+              <Coffee className="w-8 h-8 text-[#8E7324] mb-1" />
+              <span className="text-base font-extrabold text-[#1F201D]">
+                Día libre
+              </span>
+              <span className="text-[11px] font-medium text-[#8C877E]">
+                Media a salvo
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="text-[44px] leading-none font-extrabold tracking-tight text-[#1F201D]">
+                {score.toFixed(1)}
+              </span>
+              <span className="text-xs font-medium text-[#8C877E] mt-1">
+                Health Score
+              </span>
+            </>
+          )}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+      {/* Chips de hábitos */}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2">
         {segments.map((seg) => {
-          const done = isHabitDone(seg.id, todayLog, goals);
+          const done = isHabitDone(
+            seg.id,
+            todayLog,
+            goals,
+            seg.id === 'steps' ? todayFineSteps : 0
+          );
           return (
             <span
               key={seg.id}
               className={`text-[11px] px-2.5 py-1 rounded-full font-medium transition-colors ${
-                done
-                  ? 'text-[#1F201D]'
-                  : 'bg-[#F4EFE6] text-[#9A948A]'
+                done ? 'text-[#1F201D]' : 'bg-[#F4EFE6] text-[#9A948A]'
               }`}
               style={done ? { backgroundColor: seg.bg } : undefined}
             >
@@ -93,6 +161,20 @@ export default function WellnessRing({
           );
         })}
       </div>
+
+      {/* Recordatorio compacto de la apuesta semanal */}
+      {partnerName && weeklyBet && (
+        <button
+          type="button"
+          onClick={onOpenBet}
+          className="mt-3.5 w-full bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3.5 py-2 text-center active:scale-[0.99] transition-transform"
+        >
+          <p className="text-[11px] font-semibold text-[#6F6A61] truncate">
+            🏆 <span className="text-[#1F201D] font-bold">En juego esta semana:</span>{' '}
+            {weeklyBet}
+          </p>
+        </button>
+      )}
     </div>
   );
 }
