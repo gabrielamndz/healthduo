@@ -17,12 +17,17 @@ import {
   Clock,
   AlertTriangle,
   Loader2,
+  Zap,
+  Trophy,
+  Flame,
 } from 'lucide-react';
 import {
   SPORTS_LIST,
   SLIP_PRESETS,
   CUSTOM_COLORS,
   DEFAULT_CHEER_MESSAGES,
+  FLASH_CHALLENGE_PRESETS,
+  isTimeBeforeOrEqualTarget,
 } from '../utils/habits';
 import { compressImageToDataUrl } from '../utils/images';
 import { formatHoursRemaining } from '../utils/dates';
@@ -155,8 +160,8 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
       { ...eat, done: nextDone },
       nextDone
         ? photoData
-          ? 'ha cumplido hoy comiendo bien (con foto-prueba 📸) 🥗'
-          : 'ha cumplido hoy comiendo bien 🥗'
+          ? 'ha cumplido comiendo bien (con foto-prueba 📸) 🥗'
+          : 'ha cumplido comiendo bien 🥗'
         : null,
       nextDone ? photoData : null
     );
@@ -211,7 +216,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
           className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 mb-3 bg-[#1F201D] text-white"
         >
           <Camera className="w-4 h-4" />
-          Enviar foto-prueba de hoy
+          Enviar foto-prueba
         </button>
       ) : null}
 
@@ -269,7 +274,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
         {(eat.slips || []).length > 0 && (
           <div className="mt-4 pt-3 border-t border-[#F0EAE0] space-y-2">
             <p className="text-[11px] font-semibold text-[#8C877E]">
-              Caprichos de hoy:
+              Caprichos registrados:
             </p>
             {eat.slips.map((s, idx) => (
               <div
@@ -382,14 +387,21 @@ export function SportModal({ log, onSave, onClose }) {
           onClick={handleUndo}
           className="w-full mt-2.5 py-2.5 rounded-2xl text-xs font-semibold text-[#8C877E]"
         >
-          Desmarcar deporte de hoy
+          Desmarcar deporte
         </button>
       )}
     </ModalShell>
   );
 }
 
-export function StepsModal({ log, goals, fineSteps = 0, onSave, onClose }) {
+export function StepsModal({
+  log,
+  goals,
+  fineSteps = 0,
+  shortcutToken = '',
+  onSave,
+  onClose,
+}) {
   const baseGoal = goals?.stepsGoal || 10000;
   const totalGoal = baseGoal + fineSteps;
   const current = log?.steps?.count || 0;
@@ -398,8 +410,8 @@ export function StepsModal({ log, goals, fineSteps = 0, onSave, onClose }) {
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const appOrigin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://tu-app.vercel.app';
-  const shortcutUrlTemplate = `${appOrigin}/?pasos=`;
+    typeof window !== 'undefined' ? window.location.origin : 'https://healthduo.vercel.app';
+  const backgroundApiUrl = `${appOrigin}/api/steps?token=${shortcutToken || 'TU_TOKEN'}&pasos=`;
 
   const applySteps = (num) => {
     const clean = Math.max(0, Math.round(Number(num) || 0));
@@ -414,7 +426,7 @@ export function StepsModal({ log, goals, fineSteps = 0, onSave, onClose }) {
   };
 
   const handleCopyUrl = () => {
-    navigator.clipboard?.writeText(shortcutUrlTemplate);
+    navigator.clipboard?.writeText(backgroundApiUrl);
     setCopiedUrl(true);
     setTimeout(() => setCopiedUrl(false), 2000);
   };
@@ -427,7 +439,7 @@ export function StepsModal({ log, goals, fineSteps = 0, onSave, onClose }) {
       subtitle={
         fineSteps > 0
           ? `Base ${baseGoal.toLocaleString('es-ES')} + ${fineSteps.toLocaleString('es-ES')} por multa 🚩`
-          : 'Registra tus pasos o conéctalo con Apple Salud'
+          : 'Registra tus pasos o automatízalo con Apple Salud'
       }
       bg="#DCE4EC"
       onClose={onClose}
@@ -435,7 +447,7 @@ export function StepsModal({ log, goals, fineSteps = 0, onSave, onClose }) {
       {fineSteps > 0 && (
         <div className="mb-3 bg-[#FCE8E6] border border-[#F5C6C2] rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-[#9E2A2B]">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          Tienes una multa activa de +{fineSteps.toLocaleString('es-ES')} pasos hoy por un capricho.
+          Tienes una multa activa de +{fineSteps.toLocaleString('es-ES')} pasos por un capricho.
         </div>
       )}
 
@@ -494,6 +506,7 @@ export function StepsModal({ log, goals, fineSteps = 0, onSave, onClose }) {
         Guardar pasos
       </button>
 
+      {/* Automatización nocturna 23:55 en segundo plano */}
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC]">
         <button
           type="button"
@@ -502,44 +515,41 @@ export function StepsModal({ log, goals, fineSteps = 0, onSave, onClose }) {
         >
           <span className="text-xs font-bold text-[#1F201D] flex items-center gap-2">
             <ExternalLink className="w-4 h-4 text-[#4F6E8E]" />
-            Sincronizar con Apple Salud (Atajo iPhone)
+            Automatizar cada noche a las 23:55 (sin abrir la app)
           </span>
           <span className="text-xs font-semibold text-[#4F6E8E]">
-            {showGuide ? 'Ocultar' : 'Cómo hacerlo'}
+            {showGuide ? 'Ocultar' : 'Ver cómo'}
           </span>
         </button>
 
         {showGuide && (
           <div className="mt-3 pt-3 border-t border-[#F0EAE0] text-xs text-[#5E5951] space-y-2 leading-relaxed">
             <p>
-              Crea un atajo de 3 pasos en la app <strong>Atajos</strong> de tu iPhone para enviar tus pasos de Salud con un toque (o cada noche automáticamente):
+              Configúralo una vez en <strong>Atajos → Automatización</strong> (Momento del día: <strong>23:55</strong> · Ejecutar inmediatamente):
             </p>
             <ol className="list-decimal pl-4 space-y-1">
               <li>
-                Añade acción <strong>"Buscar muestras de Salud"</strong> → Tipo: <em>Pasos</em>, Fecha de inicio: <em>es hoy</em>.
+                <strong>Buscar muestras de Salud:</strong> Tipo <em>Pasos</em>, Fecha de inicio <em>es hoy</em>.
               </li>
               <li>
-                Añade acción <strong>"Calcular estadísticas"</strong> → <em>Suma</em> de las muestras de Salud.
+                <strong>Calcular estadísticas:</strong> <em>Suma</em> de las muestras de Salud.
               </li>
               <li>
-                Añade acción <strong>"Abrir URL"</strong> con esta dirección seguida de la variable <em>Estadísticas</em>:
+                <strong>Obtener contenido de URL</strong> (esto se ejecuta en segundo plano sin abrir Safari) pegando tu URL personal seguida de la variable <em>Estadísticas</em>:
               </li>
             </ol>
             <div className="flex items-center gap-2 bg-[#FAF7F2] p-2.5 rounded-xl border border-[#E6DFD3]">
-              <code className="text-[11px] flex-1 truncate font-mono text-[#1F201D]">
-                {shortcutUrlTemplate}[Suma]
+              <code className="text-[10px] flex-1 truncate font-mono text-[#1F201D]">
+                {backgroundApiUrl}[Suma]
               </code>
               <button
                 onClick={handleCopyUrl}
-                className="px-2.5 py-1 rounded-lg bg-[#1F201D] text-white text-[11px] font-semibold flex items-center gap-1"
+                className="px-2.5 py-1 rounded-lg bg-[#1F201D] text-white text-[11px] font-semibold flex items-center gap-1 shrink-0"
               >
                 <Copy className="w-3 h-3" />
                 {copiedUrl ? 'Copiado' : 'Copiar'}
               </button>
             </div>
-            <p className="text-[11px] text-[#8C877E]">
-              Al abrirse ese enlace, HealthDuo guarda automáticamente tus pasos del día y avisa a tu pareja si pasas de {totalGoal.toLocaleString('es-ES')}.
-            </p>
           </div>
         )}
       </div>
@@ -568,7 +578,7 @@ export function ScreenModal({ log, goals, onSave, onClose }) {
       isDone
         ? `ha respetado su límite de pantalla (≤ ${limit}h) 📵`
         : parsed !== null
-        ? `lleva ${parsed}h de pantalla hoy (límite ${limit}h) 📱`
+        ? `lleva ${parsed}h de pantalla (límite ${limit}h) 📱`
         : null
     );
     onClose();
@@ -583,7 +593,7 @@ export function ScreenModal({ log, goals, onSave, onClose }) {
     >
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
         <label className="block text-xs font-bold text-[#6F6A61] mb-2">
-          ¿Cuántas horas llevas hoy? (opcional)
+          ¿Cuántas horas llevas? (opcional)
         </label>
         <input
           type="number"
@@ -596,7 +606,7 @@ export function ScreenModal({ log, goals, onSave, onClose }) {
           className="w-full px-4 py-3 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-base font-bold focus:outline-none focus:border-[#1F201D]"
         />
         <p className="text-[11px] text-[#8C877E] mt-2">
-          Puedes cambiar tu límite diario en cualquier momento desde la pestaña <strong>Perfil</strong>.
+          Puedes cambiar tu límite diario en cualquier momento desde <strong>Perfil</strong>.
         </p>
       </div>
 
@@ -613,7 +623,7 @@ export function ScreenModal({ log, goals, onSave, onClose }) {
           onClick={() => handleConfirm(false)}
           className="w-full py-3 rounded-2xl bg-[#F2DDD0] text-[#7D472D] font-bold text-xs"
         >
-          Registrar {hours}h (me pasé hoy)
+          Registrar {hours}h (me pasé)
         </button>
       )}
 
@@ -629,18 +639,29 @@ export function ScreenModal({ log, goals, onSave, onClose }) {
   );
 }
 
-export function SleepModal({ log, goals, onSave, onClose }) {
+export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) {
   const bedtime = goals?.sleepBedtime || '23:30';
   const sleepGoal = goals?.sleepHoursGoal || 8;
-  const sleep = log?.sleep || { done: false, hours: '' };
+  const sleep = log?.sleep || { done: false, hours: '', checkedInAt: '' };
   const [hours, setHours] = useState(
     sleep.hours !== undefined && sleep.hours !== '' ? String(sleep.hours) : ''
   );
 
+  const nowHHMM = new Date().toLocaleTimeString('es-ES', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const onTimeNow = isTimeBeforeOrEqualTarget(nowHHMM, bedtime);
+
+  const handleGoodnight = () => {
+    onGoodnightCheckIn(nowHHMM);
+    onClose();
+  };
+
   const handleSave = (done) => {
     const parsed = hours === '' ? null : Number(hours);
     onSave(
-      { done, hours: parsed },
+      { ...sleep, done, hours: parsed },
       done
         ? `ha cumplido su horario de sueño${parsed ? ` (${parsed}h)` : ''} 🌙`
         : null
@@ -651,13 +672,36 @@ export function SleepModal({ log, goals, onSave, onClose }) {
   return (
     <ModalShell
       title="Horario de sueño"
-      subtitle={`Tu objetivo: dormir antes de las ${bedtime} (${sleepGoal}h)`}
+      subtitle={`Objetivo: acostarse antes de las ${bedtime} (${sleepGoal}h)`}
       bg="#EDD5E2"
       onClose={onClose}
     >
+      {/* Botón nocturno "Me voy a dormir" */}
+      <div className="bg-[#EDD5E2]/65 border border-[#E2C2D4] rounded-3xl p-4 mb-4">
+        <p className="text-xs font-extrabold text-[#1F201D] mb-1">
+          Check-in nocturno en directo
+        </p>
+        <p className="text-[11px] text-[#5E4452] mb-3 leading-relaxed">
+          Registra la hora real ({nowHHMM}) y manda buenas noches a tu pareja. Si los dos lo pulsáis antes de vuestra hora objetivo, sumáis <strong>+0.5 bonus de pareja</strong>.
+        </p>
+        <button
+          type="button"
+          onClick={handleGoodnight}
+          className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
+        >
+          <Moon className="w-4 h-4 text-[#F6E6A8]" />
+          Me voy a dormir ({nowHHMM}) {onTimeNow ? '· En hora ✓' : ''}
+        </button>
+        {sleep.checkedInAt && (
+          <p className="text-[11px] font-bold text-[#3D6A37] mt-2 text-center">
+            Check-in registrado a las {sleep.checkedInAt} 🌙
+          </p>
+        )}
+      </div>
+
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
         <label className="block text-xs font-bold text-[#6F6A61] mb-2">
-          Horas dormidas (opcional)
+          O registra tus horas dormidas (opcional)
         </label>
         <input
           type="number"
@@ -673,10 +717,10 @@ export function SleepModal({ log, goals, onSave, onClose }) {
 
       <button
         onClick={() => handleSave(!sleep.done)}
-        className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm flex items-center justify-center gap-2"
+        className="w-full py-3 rounded-2xl bg-white border border-[#E6DFD3] text-[#1F201D] font-bold text-xs flex items-center justify-center gap-2"
       >
-        <Moon className="w-4 h-4" />
-        {sleep.done ? 'Desmarcar horario de sueño' : 'Cumplí mi horario de sueño ✓'}
+        <Check className="w-4 h-4" />
+        {sleep.done ? 'Desmarcar horario de sueño' : 'Marcar sueño cumplido manualmente'}
       </button>
     </ModalShell>
   );
@@ -741,14 +785,15 @@ export function AddHabitModal({ hasPartner, onCreate, onClose }) {
           />
         </div>
 
-        {/* Frecuencia semanal */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-xs font-bold text-[#6F6A61]">
               Frecuencia semanal
             </label>
             <span className="text-xs font-extrabold text-[#1F201D]">
-              {weeklyTarget === 7 ? 'Todos los días (7/7)' : `${weeklyTarget} días / semana`}
+              {weeklyTarget === 7
+                ? 'Todos los días (7/7)'
+                : `${weeklyTarget} días / semana`}
             </span>
           </div>
           <div className="grid grid-cols-7 gap-1.5">
@@ -767,9 +812,6 @@ export function AddHabitModal({ hasPartner, onCreate, onClose }) {
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-[#8C877E] mt-1.5">
-            Si pones menos de 7 días, descansar no te bajará la nota. Cada uno puede ajustar su frecuencia en Perfil.
-          </p>
         </div>
 
         <div>
@@ -826,6 +868,170 @@ export function AddHabitModal({ hasPartner, onCreate, onClose }) {
         >
           <Plus className="w-4 h-4" />
           Añadir hábito
+        </button>
+      </form>
+    </ModalShell>
+  );
+}
+
+export function FlashChallengeModal({
+  partnerName,
+  usedThisWeek = 0,
+  onLaunch,
+  onClose,
+}) {
+  const [text, setText] = useState('');
+  const remaining = Math.max(0, 2 - usedThisWeek);
+
+  const handleSubmit = (chosen) => {
+    const clean = chosen.trim();
+    if (!clean || remaining <= 0) return;
+    onLaunch(clean);
+    onClose();
+  };
+
+  return (
+    <ModalShell
+      title={`Reto flash 24h a ${partnerName || 'tu pareja'}`}
+      subtitle={`Vale +1.0 punto extra si lo cumple en 24h · Te quedan ${remaining}/2 esta semana`}
+      bg="#F6E6A8"
+      onClose={onClose}
+    >
+      {remaining <= 0 ? (
+        <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] text-xs text-[#6F6A61]">
+          Ya has lanzado tus <strong>2 retos flash</strong> de esta semana. El lunes se recargan de nuevo.
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2 mb-4">
+            {FLASH_CHALLENGE_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => handleSubmit(preset)}
+                className="text-xs font-bold px-3.5 py-2 rounded-2xl bg-white border border-[#E6DFD3] active:scale-95 transition-transform flex items-center gap-1.5"
+              >
+                <Zap className="w-3.5 h-3.5 text-[#8E7324]" />
+                {preset}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmit(text);
+            }}
+            className="flex gap-2"
+          >
+            <input
+              type="text"
+              maxLength={70}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="O escribe un reto puntual..."
+              className="flex-1 px-3.5 py-3 rounded-2xl bg-white border border-[#E6DFD3] text-sm focus:outline-none focus:border-[#1F201D]"
+            />
+            <button
+              type="submit"
+              className="px-4 py-3 rounded-2xl bg-[#1F201D] text-white text-xs font-bold"
+            >
+              Lanzar
+            </button>
+          </form>
+        </>
+      )}
+    </ModalShell>
+  );
+}
+
+export function WeeklyWrappedModal({
+  wrappedData,
+  currentBet = '',
+  onSaveToJarAndNewBet,
+  onClose,
+}) {
+  const [nextBet, setNextBet] = useState(currentBet || '');
+  const [claimed, setClaimed] = useState(false);
+
+  if (!wrappedData) return null;
+
+  const handleConfirm = async (e) => {
+    e.preventDefault();
+    await onSaveToJarAndNewBet({
+      savePrize: !claimed && Boolean(wrappedData.bet && wrappedData.winnerUid),
+      nextBet: nextBet.trim(),
+    });
+    setClaimed(true);
+    onClose();
+  };
+
+  return (
+    <ModalShell
+      title="Weekly Wrapped 🏆"
+      subtitle={`Resumen de la semana (${wrappedData.rangeLabel})`}
+      bg="#F6E6A8"
+      onClose={onClose}
+    >
+      <div className="bg-[#1F201D] text-white rounded-3xl p-5 mb-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#F6E6A8]">
+            Ganador de la semana
+          </span>
+          <Trophy className="w-5 h-5 text-[#F6E6A8]" />
+        </div>
+        <p className="text-xl font-extrabold">{wrappedData.winnerHeadline}</p>
+        <div className="grid grid-cols-3 gap-2 pt-2">
+          <div className="bg-white/10 rounded-2xl p-2.5 text-center">
+            <p className="text-[10px] text-[#C7C2B8]">Tu media</p>
+            <p className="text-base font-extrabold">{wrappedData.myAvg.toFixed(1)}</p>
+          </div>
+          <div className="bg-white/10 rounded-2xl p-2.5 text-center">
+            <p className="text-[10px] text-[#C7C2B8]">{wrappedData.partnerName}</p>
+            <p className="text-base font-extrabold">
+              {wrappedData.partnerAvg.toFixed(1)}
+            </p>
+          </div>
+          <div className="bg-white/10 rounded-2xl p-2.5 text-center">
+            <p className="text-[10px] text-[#C7C2B8]">Caprichos</p>
+            <p className="text-base font-extrabold">{wrappedData.totalSlips}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs text-[#E7DFD3] pt-1">
+          <Flame className="w-4 h-4 text-[#F2DDD0] shrink-0" />
+          <span>
+            Racha compartida actual: <strong>{wrappedData.streak} días</strong>
+          </span>
+        </div>
+      </div>
+
+      {wrappedData.bet && wrappedData.winnerUid && (
+        <div className="bg-[#DCE5D8]/70 border border-[#C6D6C0] rounded-2xl p-3.5 mb-4 text-xs text-[#1F201D]">
+          🎁 Premio en juego: <strong>{wrappedData.bet}</strong> → se añadirá a la{' '}
+          <strong>Hucha de apuestas</strong> para {wrappedData.winnerName}.
+        </div>
+      )}
+
+      <form onSubmit={handleConfirm} className="space-y-3">
+        <div>
+          <label className="block text-xs font-bold text-[#6F6A61] mb-1.5">
+            Apuesta para la nueva semana
+          </label>
+          <input
+            type="text"
+            maxLength={85}
+            value={nextBet}
+            onChange={(e) => setNextBet(e.target.value)}
+            placeholder="Ej. Quien pierda invita a cenar sushi"
+            className="w-full px-3.5 py-3 rounded-2xl bg-white border border-[#E6DFD3] text-xs font-semibold focus:outline-none focus:border-[#1F201D]"
+          />
+        </div>
+        <button
+          type="submit"
+          className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm"
+        >
+          Empezar nueva semana 🚀
         </button>
       </form>
     </ModalShell>

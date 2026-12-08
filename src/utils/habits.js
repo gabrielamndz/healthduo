@@ -19,6 +19,7 @@ export const DEFAULT_GOALS = {
   screenLimitHours: 4,
   sleepBedtime: '23:30',
   sleepHoursGoal: 8,
+  showPeriodTracker: true,
   weeklyFreq: DEFAULT_WEEKLY_FREQ,
 };
 
@@ -97,6 +98,14 @@ export const SLIP_PRESETS = [
   'Refresco azucarado',
 ];
 
+export const FLASH_CHALLENGE_PRESETS = [
+  'Hoy 2L de agua 💧',
+  'Estirar 10 minutos 🧘',
+  'Cero café después de las 16h ☕',
+  '15 min de lectura sin móvil 📖',
+  'Cenar sin pantallas 🍽️',
+];
+
 export const DEFAULT_CHEER_MESSAGES = [
   '¡Vamos, a tope hoy! 🔥',
   '¿Ya has hecho deporte hoy? 💪',
@@ -107,35 +116,68 @@ export const DEFAULT_CHEER_MESSAGES = [
 
 export const FEED_REACTIONS = ['👏', '👀', '🚩', '💚'];
 
-export const ENERGY_LEVELS = [
+// Escala de estado de ánimo de 5 niveles inspirada en Insight Timer
+export const MOOD_LEVELS = [
   {
-    id: 'low',
-    label: 'Baja',
-    emoji: '🪫',
-    bg: '#F2DDD0',
-    text: '#8A4E32',
-    partnerHint: 'hoy mejor ánimo suave',
+    id: 'awful',
+    score: 1,
+    label: 'Fatal',
+    color: '#9BB5E8',
+    bg: '#E8EFFC',
+    text: '#39558A',
   },
   {
-    id: 'normal',
-    label: 'Normal',
-    emoji: '🔋',
-    bg: '#EFE5D8',
-    text: '#6F5B3E',
-    partnerHint: 'ritmo constante',
+    id: 'bad',
+    score: 2,
+    label: 'Mal',
+    color: '#9BD0D9',
+    bg: '#E4F4F7',
+    text: '#356871',
   },
   {
-    id: 'high',
-    label: 'A tope',
-    emoji: '⚡',
-    bg: '#DCE5D8',
-    text: '#3F653A',
-    partnerHint: '¡métele caña hoy!',
+    id: 'okay',
+    score: 3,
+    label: 'Regular',
+    color: '#F3D37A',
+    bg: '#FCF4DC',
+    text: '#7D6319',
+  },
+  {
+    id: 'good',
+    score: 4,
+    label: 'Bien',
+    color: '#B8DC8A',
+    bg: '#EEF7E2',
+    text: '#4A6E22',
+  },
+  {
+    id: 'great',
+    score: 5,
+    label: 'Genial',
+    color: '#72C88B',
+    bg: '#E2F5E8',
+    text: '#296E3D',
   },
 ];
 
-export function getEnergyMeta(id) {
-  return ENERGY_LEVELS.find((e) => e.id === id) || null;
+export function getMoodMeta(id) {
+  return MOOD_LEVELS.find((m) => m.id === id) || null;
+}
+
+export function timeStringToMinutes(hhmm) {
+  if (!hhmm || !hhmm.includes(':')) return null;
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  // Horas entre 00:00 y 05:59 cuentan como después de medianoche (24:00 - 29:59)
+  const adjustedH = h < 6 ? h + 24 : h;
+  return adjustedH * 60 + m;
+}
+
+export function isTimeBeforeOrEqualTarget(actualHHMM, targetHHMM) {
+  const a = timeStringToMinutes(actualHHMM);
+  const t = timeStringToMinutes(targetHHMM);
+  if (a === null || t === null) return false;
+  return a <= t;
 }
 
 export function getHabitWeeklyTarget(habit, goals = DEFAULT_GOALS) {
@@ -189,7 +231,7 @@ export function getHabitWeeklyProgress(
 
   let doneCount = 0;
   for (const k of weekKeys) {
-    if (k > dateKey) continue; // contar hasta la fecha evaluada
+    if (k > dateKey) continue;
     const fineSteps = getFineStepsForUserOnDate(fines, uid, k);
     if (isHabitDone(id, allLogs[k], goals, fineSteps)) {
       doneCount += 1;
@@ -202,7 +244,6 @@ export function getHabitWeeklyProgress(
   const needed = Math.max(0, target - doneCount);
 
   const weeklyGoalMet = doneCount >= target;
-  // Si no es diario (target < 7) y aún quedan días suficientes esta semana o ya se cumplió la meta, descansar hoy no hunde la nota
   const isFlexibleRest =
     target < 7 && !doneToday && (weeklyGoalMet || remainingDaysAfterToday >= needed);
 
@@ -231,7 +272,16 @@ export function calculateDayScore(
   goals = DEFAULT_GOALS,
   options = {}
 ) {
-  const { allLogs = null, dateKey = null, fines = [], uid = null } = options;
+  const {
+    allLogs = null,
+    dateKey = null,
+    fines = [],
+    uid = null,
+    partnerLog = null,
+    partnerGoals = DEFAULT_GOALS,
+    flashChallenges = [],
+  } = options;
+
   const allHabits = [...CORE_HABITS, ...customHabits];
   const fineToday = dateKey ? getFineStepsForUserOnDate(fines, uid, dateKey) : 0;
 
@@ -245,11 +295,22 @@ export function calculateDayScore(
       completed,
       total: allHabits.length,
       isRestDay: true,
+      bonusPoints: 0,
+      sleepPairBonus: false,
+      flashBonus: 0,
     };
   }
 
   if (allHabits.length === 0) {
-    return { score: 0, completed: 0, total: 0, isRestDay: false };
+    return {
+      score: 0,
+      completed: 0,
+      total: 0,
+      isRestDay: false,
+      bonusPoints: 0,
+      sleepPairBonus: false,
+      flashBonus: 0,
+    };
   }
 
   let completed = 0;
@@ -271,7 +332,36 @@ export function calculateDayScore(
   }
 
   const denom = countableTotal > 0 ? countableTotal : allHabits.length;
-  const rawScore = (completed / denom) * 10;
+  let rawScore = (completed / denom) * 10;
+
+  // Bonus de pareja (+0.5) si ambos hicieron check-in "Me voy a dormir" antes de su hora objetivo
+  let sleepPairBonus = false;
+  if (log?.sleep?.checkedInAt && partnerLog?.sleep?.checkedInAt) {
+    const myOk = isTimeBeforeOrEqualTarget(
+      log.sleep.checkedInAt,
+      goals.sleepBedtime || '23:30'
+    );
+    const partnerOk = isTimeBeforeOrEqualTarget(
+      partnerLog.sleep.checkedInAt,
+      partnerGoals.sleepBedtime || '23:30'
+    );
+    if (myOk && partnerOk) {
+      sleepPairBonus = true;
+      rawScore += 0.5;
+    }
+  }
+
+  // Bonus de reto flash (+1.0 por cada reto flash completado ese día)
+  let flashBonus = 0;
+  if (uid && dateKey && flashChallenges?.length) {
+    const won = flashChallenges.filter(
+      (c) => c.targetUid === uid && c.completed && c.completedDateKey === dateKey
+    ).length;
+    flashBonus = won * 1.0;
+    rawScore += flashBonus;
+  }
+
+  const bonusPoints = (sleepPairBonus ? 0.5 : 0) + flashBonus;
 
   return {
     score: Math.round(rawScore * 10) / 10,
@@ -279,10 +369,12 @@ export function calculateDayScore(
     total: allHabits.length,
     countableTotal: denom,
     isRestDay: false,
+    bonusPoints,
+    sleepPairBonus,
+    flashBonus,
   };
 }
 
-// Racha compartida: días seguidos donde AMBOS superan minScore (o usaron comodín de día libre)
 export function calculateSharedStreak({
   myLogs = {},
   partnerLogs = {},
@@ -291,11 +383,12 @@ export function calculateSharedStreak({
   myGoals = DEFAULT_GOALS,
   partnerGoals = DEFAULT_GOALS,
   fines = [],
+  flashChallenges = [],
   myUid = null,
   partnerUid = null,
   todayKey = getTodayKey(),
   minScore = 6,
-  maxLookback = 38,
+  maxLookback = 40,
 }) {
   if (!partnerUid) {
     return { streak: 0, bothDoneToday: false, myPassToday: false, partnerPassToday: false };
@@ -307,6 +400,9 @@ export function calculateSharedStreak({
       dateKey: key,
       fines,
       uid: myUid,
+      partnerLog: partnerLogs[key],
+      partnerGoals,
+      flashChallenges,
     });
     const partnerRes = calculateDayScore(
       partnerLogs[key],
@@ -317,17 +413,23 @@ export function calculateSharedStreak({
         dateKey: key,
         fines,
         uid: partnerUid,
+        partnerLog: myLogs[key],
+        partnerGoals: myGoals,
+        flashChallenges,
       }
     );
-    const myPass = myRes.isRestDay || myRes.score >= minScore;
-    const partnerPass = partnerRes.isRestDay || partnerRes.score >= minScore;
+    // Si alguno está en semana de menstruación, se relaja el umbral a 5/10 para no romper racha injustamente
+    const myThreshold = myLogs[key]?.period ? Math.min(5, minScore) : minScore;
+    const partnerThreshold = partnerLogs[key]?.period ? Math.min(5, minScore) : minScore;
+
+    const myPass = myRes.isRestDay || myRes.score >= myThreshold;
+    const partnerPass = partnerRes.isRestDay || partnerRes.score >= partnerThreshold;
     return { myPass, partnerPass, both: myPass && partnerPass };
   };
 
   const todayCheck = checkDay(todayKey);
   let streak = todayCheck.both ? 1 : 0;
 
-  // Contar hacia atrás desde ayer para no romper la racha mientras el día de hoy sigue en curso
   const todayDate = parseDateKey(todayKey);
   for (let i = 1; i <= maxLookback; i++) {
     const dt = new Date(todayDate);
@@ -347,4 +449,138 @@ export function calculateSharedStreak({
     myPassToday: todayCheck.myPass,
     partnerPassToday: todayCheck.partnerPass,
   };
+}
+
+// Correlaciones automáticas calculadas con los datos reales
+export function computeAutoCorrelations({
+  myLogs = {},
+  partnerLogs = {},
+  myGoals = DEFAULT_GOALS,
+  partnerGoals = DEFAULT_GOALS,
+  myCustomHabits = [],
+  partnerCustomHabits = [],
+  partnerName = 'tu pareja',
+}) {
+  const insights = [];
+  const keys = Object.keys(myLogs).sort();
+
+  // 1. Sueño vs Deporte
+  let sleepYesDays = 0;
+  let sleepYesSport = 0;
+  let sleepNoDays = 0;
+  let sleepNoSport = 0;
+
+  for (const k of keys) {
+    const log = myLogs[k];
+    if (!log) continue;
+    const hasActivity =
+      log.eat?.done || log.sport?.done || (log.steps?.count || 0) > 0 || log.sleep?.done;
+    if (!hasActivity) continue;
+
+    if (log.sleep?.done) {
+      sleepYesDays += 1;
+      if (log.sport?.done) sleepYesSport += 1;
+    } else {
+      sleepNoDays += 1;
+      if (log.sport?.done) sleepNoSport += 1;
+    }
+  }
+
+  if (sleepYesDays >= 3 && sleepNoDays >= 2) {
+    const rateYes = sleepYesSport / sleepYesDays;
+    const rateNo = sleepNoSport / sleepNoDays;
+    if (rateYes > rateNo + 0.1) {
+      const diffPct = Math.round((rateYes - rateNo) * 100);
+      insights.push({
+        icon: '🌙',
+        text: `Los días que cumples tu horario de sueño haces deporte un ${diffPct}% más.`,
+      });
+    }
+  }
+
+  // 2. Estado de ánimo vs Puntuación diaria
+  let goodMoodScores = [];
+  let lowMoodScores = [];
+  for (const k of keys) {
+    const log = myLogs[k];
+    if (!log?.mood) continue;
+    const res = calculateDayScore(log, myCustomHabits, myGoals);
+    if (log.mood === 'good' || log.mood === 'great') goodMoodScores.push(res.score);
+    if (log.mood === 'awful' || log.mood === 'bad') lowMoodScores.push(res.score);
+  }
+  if (goodMoodScores.length >= 2 && lowMoodScores.length >= 1) {
+    const avgGood = goodMoodScores.reduce((a, b) => a + b, 0) / goodMoodScores.length;
+    const avgLow = lowMoodScores.reduce((a, b) => a + b, 0) / lowMoodScores.length;
+    if (avgGood > avgLow + 0.8) {
+      insights.push({
+        icon: '😊',
+        text: `Cuando marcas ánimo "Bien" o "Genial", tu nota media sube a ${avgGood.toFixed(1)}/10 (frente a ${avgLow.toFixed(1)}).`,
+      });
+    }
+  }
+
+  // 3. Día más flojo de la semana en pareja
+  const dayNames = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
+  const byDow = Array.from({ length: 7 }, () => ({ sum: 0, count: 0 }));
+
+  const allKeys = Array.from(new Set([...Object.keys(myLogs), ...Object.keys(partnerLogs)]));
+  for (const k of allKeys) {
+    const mLog = myLogs[k];
+    const pLog = partnerLogs[k];
+    if (!mLog && !pLog) continue;
+    const dow = parseDateKey(k).getDay();
+    if (mLog) {
+      byDow[dow].sum += calculateDayScore(mLog, myCustomHabits, myGoals).score;
+      byDow[dow].count += 1;
+    }
+    if (pLog) {
+      byDow[dow].sum += calculateDayScore(pLog, partnerCustomHabits, partnerGoals).score;
+      byDow[dow].count += 1;
+    }
+  }
+
+  const validDows = byDow
+    .map((d, idx) => ({ idx, avg: d.count > 0 ? d.sum / d.count : null, count: d.count }))
+    .filter((d) => d.count >= 2 && d.avg !== null);
+
+  if (validDows.length >= 4) {
+    validDows.sort((a, b) => a.avg - b.avg);
+    const weakest = validDows[0];
+    const strongest = validDows[validDows.length - 1];
+    if (strongest.avg - weakest.avg >= 1.2) {
+      insights.push({
+        icon: '📊',
+        text: `Los ${dayNames[weakest.idx]} son vuestro día más flojo (${weakest.avg.toFixed(1)}/10), mientras que los ${dayNames[strongest.idx]} arrasáis (${strongest.avg.toFixed(1)}).`,
+      });
+    }
+  }
+
+  // 4. Pantalla vs Sueño
+  let screenOkSleepOk = 0;
+  let screenOkDays = 0;
+  for (const k of keys) {
+    const log = myLogs[k];
+    if (log?.screen?.done) {
+      screenOkDays += 1;
+      if (log.sleep?.done) screenOkSleepOk += 1;
+    }
+  }
+  if (screenOkDays >= 4 && insights.length < 3) {
+    const pct = Math.round((screenOkSleepOk / screenOkDays) * 100);
+    if (pct >= 65) {
+      insights.push({
+        icon: '📵',
+        text: `El ${pct}% de los días que respetas tu límite de pantalla logras cumplir también tu horario de sueño.`,
+      });
+    }
+  }
+
+  if (insights.length === 0) {
+    insights.push({
+      icon: '✨',
+      text: `Seguid registrando hábitos y ánimo con ${partnerName}: en cuanto tengáis unos días más de histórico aparecerán aquí vuestros patrones reales.`,
+    });
+  }
+
+  return insights.slice(0, 3);
 }

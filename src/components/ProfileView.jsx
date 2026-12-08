@@ -14,6 +14,7 @@ import {
   Calendar,
   ChevronDown,
   ChevronUp,
+  Footprints,
 } from 'lucide-react';
 import {
   CORE_HABITS,
@@ -26,6 +27,7 @@ export default function ProfileView({
   myProfile,
   partnerProfile,
   myCustomHabits = [],
+  shortcutToken = '',
   onLinkPartner,
   onSaveGoals,
   onSavePushSubscription,
@@ -36,6 +38,7 @@ export default function ProfileView({
   const [linking, setLinking] = useState(false);
   const [linkMsg, setLinkMsg] = useState({ type: '', text: '' });
   const [copied, setCopied] = useState(false);
+  const [copiedShortcut, setCopiedShortcut] = useState(false);
 
   const hasPush = Boolean(myProfile?.pushSubscription?.endpoint);
   const partnerHasPush = Boolean(partnerProfile?.pushSubscription?.endpoint);
@@ -62,6 +65,9 @@ export default function ProfileView({
   const [sleepHoursGoal, setSleepHoursGoal] = useState(
     goals.sleepHoursGoal || 8
   );
+  const [showPeriodTracker, setShowPeriodTracker] = useState(
+    goals.showPeriodTracker !== false
+  );
   const [weeklyFreq, setWeeklyFreq] = useState(() => {
     const init = {};
     for (const h of CORE_HABITS) {
@@ -78,6 +84,7 @@ export default function ProfileView({
       setScreenLimitHours(g.screenLimitHours ?? 4);
       setSleepBedtime(g.sleepBedtime || '23:30');
       setSleepHoursGoal(g.sleepHoursGoal || 8);
+      setShowPeriodTracker(g.showPeriodTracker !== false);
       const nextFreq = {};
       for (const h of [...CORE_HABITS, ...myCustomHabits]) {
         nextFreq[h.id] = getHabitWeeklyTarget(h, g);
@@ -91,6 +98,16 @@ export default function ProfileView({
     navigator.clipboard?.writeText(myProfile.inviteCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const appOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://healthduo.vercel.app';
+  const shortcutApiUrl = `${appOrigin}/api/steps?token=${shortcutToken || 'TU_TOKEN'}&pasos=`;
+
+  const handleCopyShortcut = () => {
+    navigator.clipboard?.writeText(shortcutApiUrl);
+    setCopiedShortcut(true);
+    setTimeout(() => setCopiedShortcut(false), 2000);
   };
 
   const handleLinkSubmit = async (e) => {
@@ -152,6 +169,7 @@ export default function ProfileView({
       screenLimitHours: Math.max(0.5, Number(screenLimitHours) || 4),
       sleepBedtime: sleepBedtime || '23:30',
       sleepHoursGoal: Math.max(4, Number(sleepHoursGoal) || 8),
+      showPeriodTracker,
       weeklyFreq,
     });
     setSavedToast(true);
@@ -262,7 +280,7 @@ export default function ProfileView({
         )}
       </div>
 
-      {/* 3. Objetivos personales + Frecuencia semanal por hábito */}
+      {/* 3. Objetivos personales + Frecuencia semanal + Seguimiento menstrual */}
       <form
         onSubmit={handleGoalsSubmit}
         className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4"
@@ -329,6 +347,31 @@ export default function ProfileView({
           </div>
         </div>
 
+        {/* Opción seguimiento semana de menstruación */}
+        <div className="bg-[#FAF7F2] rounded-2xl p-3.5 border border-[#EDE7DC] flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold text-[#1F201D]">
+              Mostrar botón «Semana de regla 🌸»
+            </p>
+            <p className="text-[11px] text-[#8C877E]">
+              Permite marcarla en Hoy y suaviza el umbral de racha
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPeriodTracker(!showPeriodTracker)}
+            className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 ${
+              showPeriodTracker ? 'bg-[#1F201D]' : 'bg-[#DDD6C9]'
+            }`}
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                showPeriodTracker ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
         {/* Frecuencia semanal individual */}
         <div className="pt-3 border-t border-[#F0EAE0] space-y-2.5">
           <div className="flex items-center gap-1.5">
@@ -385,7 +428,33 @@ export default function ProfileView({
         </button>
       </form>
 
-      {/* 4. Notificaciones Push (al final y plegable una vez configuradas) */}
+      {/* 4. Token personal para Atajo automático de Apple Salud (23:55) */}
+      <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-2.5">
+        <div className="flex items-center gap-2">
+          <Footprints className="w-4 h-4 text-[#4F6E8E]" />
+          <h3 className="text-sm font-extrabold text-[#1F201D]">
+            Automatización pasos Apple Salud (23:55)
+          </h3>
+        </div>
+        <p className="text-[11px] text-[#6F6A61] leading-relaxed">
+          Copia esta URL con tu token personal y úsala en Atajos con la acción <strong>Obtener contenido de URL</strong> para mandar tus pasos en segundo plano sin abrir la app:
+        </p>
+        <div className="flex items-center gap-2 bg-[#FAF7F2] p-2.5 rounded-2xl border border-[#E6DFD3]">
+          <code className="text-[10px] flex-1 truncate font-mono text-[#1F201D]">
+            {shortcutApiUrl}
+          </code>
+          <button
+            type="button"
+            onClick={handleCopyShortcut}
+            className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
+          >
+            <Copy className="w-3 h-3" />
+            {copiedShortcut ? 'Copiada' : 'Copiar URL'}
+          </button>
+        </div>
+      </div>
+
+      {/* 5. Notificaciones Push (al final y plegable una vez configuradas) */}
       <div className="bg-[#DCE4EC]/55 rounded-[28px] border border-[#CBD8E4] overflow-hidden">
         <button
           type="button"
@@ -493,7 +562,7 @@ export default function ProfileView({
         )}
       </div>
 
-      {/* 5. Cerrar sesión */}
+      {/* 6. Cerrar sesión */}
       <button
         onClick={onLogout}
         className="w-full py-3.5 rounded-2xl bg-white border border-[#E6DFD3] text-[#9E2A2B] text-xs font-bold flex items-center justify-center gap-2"

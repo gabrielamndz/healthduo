@@ -33,26 +33,36 @@ import {
   Heart,
   Coffee,
   Camera,
+  Zap,
+  RotateCcw,
+  FileText,
 } from 'lucide-react';
 import { auth, db } from './firebase';
 import {
   getTodayKey,
+  getYesterdayKey,
   getDaysAgoKey,
+  getWeekKeysForDate,
+  getPreviousWeekKeys,
   formatNiceToday,
+  formatShortDate,
+  formatHoursRemaining,
+  generateShortcutToken,
 } from './utils/dates';
 import {
   CORE_HABITS,
   DEFAULT_GOALS,
-  getEnergyMeta,
   isHabitDone,
   calculateDayScore,
   calculateSharedStreak,
   getHabitWeeklyProgress,
   hasUsedRestDayThisWeek,
   getFineStepsForUserOnDate,
+  isTimeBeforeOrEqualTarget,
 } from './utils/habits';
 import { sendPushNotification } from './utils/push';
 import AuthScreen from './components/AuthScreen';
+import MoodSelector from './components/MoodSelector';
 import WellnessRing from './components/WellnessRing';
 import WeeklyView from './components/WeeklyView';
 import FeedView from './components/FeedView';
@@ -65,6 +75,8 @@ import {
   SleepModal,
   AddHabitModal,
   CheerModal,
+  FlashChallengeModal,
+  WeeklyWrappedModal,
   PhotoViewerModal,
 } from './components/HabitModals';
 
@@ -94,11 +106,16 @@ export default function App() {
   const [notifications, setNotifications] = useState([]);
   const [fines, setFines] = useState([]);
   const [proofs, setProofs] = useState([]);
+  const [flashChallenges, setFlashChallenges] = useState([]);
 
   const [tab, setTab] = useState('today');
   const [activeModal, setActiveModal] = useState(null);
   const [viewerProof, setViewerProof] = useState(null);
   const [toast, setToast] = useState('');
+  const [editingYesterday, setEditingYesterday] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [wrappedShownForWeek, setWrappedShownForWeek] = useState(false);
+
   const [lastSeenFeedAt, setLastSeenFeedAt] = useState(() => {
     return Number(localStorage.getItem('hd_last_seen_feed') || 0);
   });
@@ -107,7 +124,13 @@ export default function App() {
   useEffect(() => {
     const refreshDate = () => {
       const latest = getTodayKey();
-      setTodayKey((prev) => (prev !== latest ? latest : prev));
+      setTodayKey((prev) => {
+        if (prev !== latest) {
+          setEditingYesterday(false);
+          return latest;
+        }
+        return prev;
+      });
     };
     document.addEventListener('visibilitychange', refreshDate);
     const interval = setInterval(refreshDate, 60000);
@@ -116,6 +139,10 @@ export default function App() {
       clearInterval(interval);
     };
   }, []);
+
+  const yesterdayKey = useMemo(() => getYesterdayKey(todayKey), [todayKey]);
+  const activeDayKey = editingYesterday ? yesterdayKey : todayKey;
+  const activeDayLabel = editingYesterday ? 'ayer' : 'hoy';
 
   const shortcutHandledRef = useRef(false);
   const lookbackStartKey = useMemo(() => getDaysAgoKey(40), [todayKey]);
@@ -147,6 +174,67 @@ export default function App() {
     });
     return () => unsub();
   }, [user]);
+
+  // Asegurar token personal para el Atajo nocturno de Apple Salud (/api/steps)
+  useEffect(() => {
+    if (!user || !myProfile) return;
+    const ensureToken = async () => {
+      let tok = myProfile.shortcutToken;
+      if (!tok) {
+        tok = generateShortcutToken();
+        await updateDoc(doc(db, 'users', user.uid), {
+          shortcutToken: tok,
+        }).catch(() => {});
+      }
+      await setDoc(
+        doc(db, 'shortcutTokens', tok),
+        {
+          uid: user.uid,
+          firstName: myProfile.firstName || 'Usuario',
+          stepsGoal: myProfile.goals?.stepsGoal || 10000,
+          partnerPushJson: partnerProfile?.pushSubscription
+            ? JSON.stringify(partnerProfile.pushSubscription)
+            : '',
+        },
+        { merge: true }
+      ).catch(() => {});
+    };
+    ensureToken();
+  }, [
+    user,
+    myProfile?.shortcutToken,
+    myProfile?.firstName,
+    myProfile?.goals?.stepsGoal,
+    partnerProfile?.pushSubscription,
+  ]);
+
+  // Escuchar pasos enviados en segundo plano por el Atajo de iOS al token personal
+  useEffect(() => {
+    if (!user || !myProfile?.shortcutToken) return;
+    const unsub = onSnapshot(
+      doc(db, 'shortcutTokens', myProfile.shortcutToken),
+      async (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        if (data.lastDate && typeof data.lastSteps === 'number') {
+          const existing = myLogs[data.lastDate]?.steps?.count || 0;
+          if (data.lastSteps > existing) {
+            const goal = myProfile.goals?.stepsGoal || 10000;
+            await setDoc(
+              doc(db, 'users', user.uid, 'dailyLogs', data.lastDate),
+              {
+                date: data.lastDate,
+                steps: { count: data.lastSteps, done: data.lastSteps >= goal },
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
+        }
+      }
+    );
+    return () => unsub();
+  }, [user, myProfile?.shortcutToken, myLogs]);
 
   useEffect(() => {
     if (!user) return;
@@ -295,6 +383,22 @@ export default function App() {
 
   useEffect(() => {
     if (!couple?.id) {
+      setFlashChallenges([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'couples', couple.id, 'flashChallenges'),
+      orderBy('createdAt', 'desc'),
+      limit(25)
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      setFlashChallenges(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    return () => unsub();
+  }, [couple?.id]);
+
+  useEffect(() => {
+    if (!couple?.id) {
       setProofs([]);
       return;
     }
@@ -319,6 +423,13 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
+  const activeLog = myLogs[activeDayKey] || {};
+  const partnerActiveLog = partnerLogs[activeDayKey] || {};
+
+  useEffect(() => {
+    setNoteDraft(activeLog.note || '');
+  }, [activeDayKey, activeLog.note]);
+
   const pushNotification = async (message, type = 'habit', extra = {}) => {
     if (!couple?.id || !user || !message) return;
     const senderName = myProfile?.firstName || 'Tu pareja';
@@ -328,7 +439,7 @@ export default function App() {
         senderName,
         message,
         type,
-        dateKey: todayKey,
+        dateKey: activeDayKey,
         reactions: {},
         ...extra,
         createdAt: serverTimestamp(),
@@ -342,6 +453,8 @@ export default function App() {
             ? 'HealthDuo 🚩'
             : type === 'slip'
             ? 'HealthDuo 🍪'
+            : type === 'flash'
+            ? 'HealthDuo ⚡'
             : 'HealthDuo 💚';
         sendPushNotification({
           subscription: partnerProfile.pushSubscription,
@@ -365,7 +478,7 @@ export default function App() {
         habitId,
         caption,
         imageData,
-        dateKey: todayKey,
+        dateKey: activeDayKey,
         expiresAt,
         createdAt: serverTimestamp(),
       });
@@ -376,7 +489,7 @@ export default function App() {
     }
   };
 
-  const updateTodayField = async (
+  const updateDayField = async (
     field,
     value,
     notifyMessage,
@@ -393,19 +506,20 @@ export default function App() {
       proofId = await savePhotoProof(field, photoData, caption);
     }
 
-    const logRef = doc(db, 'users', user.uid, 'dailyLogs', todayKey);
+    const logRef = doc(db, 'users', user.uid, 'dailyLogs', activeDayKey);
     await setDoc(
       logRef,
       {
-        date: todayKey,
+        date: activeDayKey,
         [field]: value,
         updatedAt: serverTimestamp(),
       },
       { merge: true }
     );
     if (notifyMessage) {
+      const suffix = editingYesterday ? ' (ayer)' : '';
       await pushNotification(
-        notifyMessage,
+        `${notifyMessage}${suffix}`,
         notifType,
         proofId ? { proofId } : {}
       );
@@ -414,7 +528,7 @@ export default function App() {
   };
 
   const handleSaveSlip = async (nextEatValue, slipText) => {
-    await updateTodayField(
+    await updateDayField(
       'eat',
       nextEatValue,
       `confesó un capricho: "${slipText}" 🍪`,
@@ -423,6 +537,51 @@ export default function App() {
     );
   };
 
+  // Check-in nocturno "Me voy a dormir"
+  const handleGoodnightCheckIn = async (timeHHMM) => {
+    if (!user) return;
+    const bedtime = myGoals.sleepBedtime || '23:30';
+    const onTime = isTimeBeforeOrEqualTarget(timeHHMM, bedtime);
+    const currentSleep = activeLog.sleep || {};
+
+    await setDoc(
+      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
+      {
+        date: activeDayKey,
+        sleep: {
+          ...currentSleep,
+          done: onTime ? true : Boolean(currentSleep.done),
+          checkedInAt: timeHHMM,
+        },
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    const partnerChecked = partnerActiveLog.sleep?.checkedInAt;
+    const partnerOnTime = partnerChecked
+      ? isTimeBeforeOrEqualTarget(
+          partnerChecked,
+          partnerGoals.sleepBedtime || '23:30'
+        )
+      : false;
+
+    if (onTime && partnerOnTime) {
+      await pushNotification(
+        `se va a dormir (${timeHHMM}) · ¡habéis activado el +0.5 bonus de pareja! 🌙✨`,
+        'cheer'
+      );
+      showToast('Buenas noches 🌙 · ¡+0.5 bonus de pareja activado!');
+    } else {
+      await pushNotification(
+        `se va a dormir (${timeHHMM}) · ¡buenas noches! 🌙💤`,
+        'cheer'
+      );
+      showToast(`Buenas noches registradas (${timeHHMM}) 🌙`);
+    }
+  };
+
+  // Soporte URL antigua ?pasos= por compatibilidad
   useEffect(() => {
     if (!user || !myProfile || shortcutHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -433,14 +592,16 @@ export default function App() {
       const baseGoal = myProfile.goals?.stepsGoal || 10000;
       const extraFine = getFineStepsForUserOnDate(fines, user.uid, todayKey);
       const goal = baseGoal + extraFine;
-      updateTodayField(
-        'steps',
-        { count: num, done: num >= goal },
-        num >= goal
-          ? `¡ha llegado a ${num.toLocaleString('es-ES')} pasos desde Apple Salud! 👟🔥`
-          : `ha sincronizado ${num.toLocaleString('es-ES')} pasos desde Apple Salud 👟`
+      setDoc(
+        doc(db, 'users', user.uid, 'dailyLogs', todayKey),
+        {
+          date: todayKey,
+          steps: { count: num, done: num >= goal },
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
       ).then(() => {
-        showToast(`Pasos de Apple Salud guardados: ${num.toLocaleString('es-ES')}`);
+        showToast(`Pasos guardados: ${num.toLocaleString('es-ES')}`);
         window.history.replaceState({}, document.title, window.location.pathname);
       });
     }
@@ -456,35 +617,39 @@ export default function App() {
     [sharedHabits, partnerPersonalHabits]
   );
 
-  const todayLog = myLogs[todayKey] || {};
-  const partnerTodayLog = partnerLogs[todayKey] || {};
   const myGoals = myProfile?.goals || DEFAULT_GOALS;
   const partnerGoals = partnerProfile?.goals || DEFAULT_GOALS;
 
-  const myTodayFineSteps = useMemo(
-    () => getFineStepsForUserOnDate(fines, user?.uid, todayKey),
-    [fines, user?.uid, todayKey]
+  const myActiveFineSteps = useMemo(
+    () => getFineStepsForUserOnDate(fines, user?.uid, activeDayKey),
+    [fines, user?.uid, activeDayKey]
   );
-  const partnerTodayFineSteps = useMemo(
-    () => getFineStepsForUserOnDate(fines, partnerUid, todayKey),
-    [fines, partnerUid, todayKey]
+  const partnerActiveFineSteps = useMemo(
+    () => getFineStepsForUserOnDate(fines, partnerUid, activeDayKey),
+    [fines, partnerUid, activeDayKey]
   );
 
-  const myScoreObj = calculateDayScore(todayLog, myCustomHabits, myGoals, {
+  const myScoreObj = calculateDayScore(activeLog, myCustomHabits, myGoals, {
     allLogs: myLogs,
-    dateKey: todayKey,
+    dateKey: activeDayKey,
     fines,
     uid: user?.uid,
+    partnerLog: partnerActiveLog,
+    partnerGoals,
+    flashChallenges,
   });
   const partnerScoreObj = calculateDayScore(
-    partnerTodayLog,
+    partnerActiveLog,
     partnerCustomHabits,
     partnerGoals,
     {
       allLogs: partnerLogs,
-      dateKey: todayKey,
+      dateKey: activeDayKey,
       fines,
       uid: partnerUid,
+      partnerLog: activeLog,
+      partnerGoals: myGoals,
+      flashChallenges,
     }
   );
 
@@ -499,6 +664,7 @@ export default function App() {
         myGoals,
         partnerGoals,
         fines,
+        flashChallenges,
         myUid: user?.uid,
         partnerUid,
         todayKey,
@@ -512,6 +678,7 @@ export default function App() {
       myGoals,
       partnerGoals,
       fines,
+      flashChallenges,
       user?.uid,
       partnerUid,
       todayKey,
@@ -520,9 +687,156 @@ export default function App() {
   );
 
   const restWeekStatus = useMemo(
-    () => hasUsedRestDayThisWeek(myLogs, todayKey),
-    [myLogs, todayKey]
+    () => hasUsedRestDayThisWeek(myLogs, activeDayKey),
+    [myLogs, activeDayKey]
   );
+
+  // Retos flash activos (24h) y usados esta semana
+  const currentWeekKeys = useMemo(() => getWeekKeysForDate(todayKey), [todayKey]);
+  const myFlashUsedThisWeek = useMemo(() => {
+    if (!user) return 0;
+    return flashChallenges.filter(
+      (c) =>
+        c.senderUid === user.uid && currentWeekKeys.includes(c.createdDateKey)
+    ).length;
+  }, [flashChallenges, user, currentWeekKeys]);
+
+  const activeIncomingFlash = useMemo(() => {
+    if (!user) return null;
+    const now = Date.now();
+    return (
+      flashChallenges.find(
+        (c) =>
+          c.targetUid === user.uid &&
+          !c.completed &&
+          c.expiresAt &&
+          c.expiresAt > now
+      ) || null
+    );
+  }, [flashChallenges, user]);
+
+  const activeOutgoingFlash = useMemo(() => {
+    if (!user) return null;
+    const now = Date.now();
+    return (
+      flashChallenges.find(
+        (c) =>
+          c.senderUid === user.uid &&
+          !c.completed &&
+          c.expiresAt &&
+          c.expiresAt > now
+      ) || null
+    );
+  }, [flashChallenges, user]);
+
+  // Datos para el Resumen Dominical (Weekly Wrapped)
+  const wrappedData = useMemo(() => {
+    if (!partnerProfile || !user) return null;
+    const now = new Date();
+    const dow = now.getDay(); // 0=Dom, 1=Lun
+    // Si es domingo usamos esta semana; si es lunes usamos la semana pasada cerrada
+    const targetKeys =
+      dow === 0 ? getWeekKeysForDate(todayKey) : getPreviousWeekKeys(todayKey);
+
+    let mySum = 0;
+    let partnerSum = 0;
+    let totalSlips = 0;
+
+    for (const k of targetKeys) {
+      const mRes = calculateDayScore(myLogs[k], myCustomHabits, myGoals, {
+        allLogs: myLogs,
+        dateKey: k,
+        fines,
+        uid: user.uid,
+        partnerLog: partnerLogs[k],
+        partnerGoals,
+        flashChallenges,
+      });
+      const pRes = calculateDayScore(
+        partnerLogs[k],
+        partnerCustomHabits,
+        partnerGoals,
+        {
+          allLogs: partnerLogs,
+          dateKey: k,
+          fines,
+          uid: partnerUid,
+          partnerLog: myLogs[k],
+          partnerGoals: myGoals,
+          flashChallenges,
+        }
+      );
+      mySum += mRes.score;
+      partnerSum += pRes.score;
+      totalSlips +=
+        (myLogs[k]?.eat?.slips?.length || 0) +
+        (partnerLogs[k]?.eat?.slips?.length || 0);
+    }
+
+    const myAvg = mySum / 7;
+    const partnerAvg = partnerSum / 7;
+    let winnerUid = null;
+    let winnerName = 'Empate';
+    let winnerHeadline = '¡Empate total esta semana!';
+
+    if (myAvg > partnerAvg + 0.05) {
+      winnerUid = user.uid;
+      winnerName = myProfile?.firstName || 'Tú';
+      winnerHeadline = `🏆 ¡Has ganado la semana (${myAvg.toFixed(1)} vs ${partnerAvg.toFixed(1)})!`;
+    } else if (partnerAvg > myAvg + 0.05) {
+      winnerUid = partnerUid;
+      winnerName = partnerProfile.firstName;
+      winnerHeadline = `🏆 ¡${partnerProfile.firstName} ha ganado (${partnerAvg.toFixed(1)} vs ${myAvg.toFixed(1)})!`;
+    }
+
+    return {
+      weekId: targetKeys[0],
+      rangeLabel: `${formatShortDate(targetKeys[0])} – ${formatShortDate(targetKeys[6])}`,
+      myAvg,
+      partnerAvg,
+      partnerName: partnerProfile.firstName,
+      totalSlips,
+      streak: sharedStreakInfo.streak,
+      bet: couple?.weeklyBet || '',
+      winnerUid,
+      winnerName,
+      winnerHeadline,
+    };
+  }, [
+    partnerProfile,
+    user,
+    todayKey,
+    myLogs,
+    partnerLogs,
+    myCustomHabits,
+    partnerCustomHabits,
+    myGoals,
+    partnerGoals,
+    fines,
+    flashChallenges,
+    partnerUid,
+    myProfile?.firstName,
+    sharedStreakInfo.streak,
+    couple?.weeklyBet,
+  ]);
+
+  // Disparar Weekly Wrapped automáticamente domingo >= 19:00 o lunes al abrir
+  useEffect(() => {
+    if (!wrappedData || wrappedShownForWeek) return;
+    const now = new Date();
+    const dow = now.getDay();
+    const hour = now.getHours();
+    const isSundayNight = dow === 0 && hour >= 19;
+    const isMonday = dow === 1;
+    if (!isSundayNight && !isMonday) return;
+
+    const seenKey = `hd_wrapped_${wrappedData.weekId}`;
+    if (!localStorage.getItem(seenKey)) {
+      localStorage.setItem(seenKey, '1');
+      setWrappedShownForWeek(true);
+      setActiveModal('wrapped');
+    }
+  }, [wrappedData, wrappedShownForWeek]);
 
   const unreadCount = useMemo(() => {
     if (!user) return 0;
@@ -540,38 +854,115 @@ export default function App() {
     localStorage.setItem('hd_last_seen_feed', String(now));
   };
 
-  const handleCycleEnergy = async () => {
+  // Guardar estado de ánimo (5 niveles Insight Timer)
+  const handleSelectMood = async (moodId) => {
     if (!user) return;
-    const order = ['low', 'normal', 'high'];
-    const curIdx = order.indexOf(todayLog.energy);
-    const nextEnergy = order[(curIdx + 1) % order.length];
-    const meta = getEnergyMeta(nextEnergy);
-
     await setDoc(
-      doc(db, 'users', user.uid, 'dailyLogs', todayKey),
+      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
       {
-        date: todayKey,
-        energy: nextEnergy,
+        date: activeDayKey,
+        mood: moodId,
         updatedAt: serverTimestamp(),
       },
       { merge: true }
     );
-    showToast(`Energía de hoy: ${meta.emoji} ${meta.label}`);
+    showToast('Estado de ánimo guardado');
+  };
+
+  // Toggle semana de menstruación
+  const handleTogglePeriod = async () => {
+    if (!user) return;
+    const next = !activeLog.period;
+    await setDoc(
+      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
+      {
+        date: activeDayKey,
+        period: next,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    if (next && !editingYesterday) {
+      await pushNotification(
+        'ha marcado semana de menstruación 🌸 (umbral de racha suavizado)',
+        'habit'
+      );
+    }
+    showToast(
+      next
+        ? 'Semana de regla marcada 🌸 (racha suavizada a 5/10)'
+        : 'Semana de regla desmarcada'
+    );
+  };
+
+  // Guardar micro-nota de 1 línea del día
+  const handleSaveDayNote = async (e) => {
+    e.preventDefault();
+    if (!user) return;
+    const clean = noteDraft.trim();
+    await setDoc(
+      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
+      {
+        date: activeDayKey,
+        note: clean,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    showToast(clean ? 'Nota del día guardada 📝' : 'Nota borrada');
+  };
+
+  // Lanzar reto flash 24h (+1 punto extra)
+  const handleLaunchFlashChallenge = async (title) => {
+    if (!couple?.id || !user || !partnerUid) return;
+    const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+    await addDoc(collection(db, 'couples', couple.id, 'flashChallenges'), {
+      title,
+      senderUid: user.uid,
+      senderName: myProfile?.firstName || 'Tu pareja',
+      targetUid: partnerUid,
+      createdDateKey: todayKey,
+      expiresAt,
+      completed: false,
+      createdAt: serverTimestamp(),
+    });
+    await pushNotification(
+      `te ha lanzado un reto flash 24h (+1 pt): "${title}" ⚡`,
+      'flash'
+    );
+    showToast('¡Reto flash lanzado! ⚡');
+  };
+
+  const handleCompleteFlashChallenge = async (challenge) => {
+    if (!couple?.id || !user) return;
+    await updateDoc(
+      doc(db, 'couples', couple.id, 'flashChallenges', challenge.id),
+      {
+        completed: true,
+        completedDateKey: activeDayKey,
+        completedAt: serverTimestamp(),
+      }
+    );
+    await pushNotification(
+      `¡ha completado tu reto flash "${challenge.title}" (+1.0 pt)! ⚡🔥`,
+      'flash'
+    );
+    showToast('¡Reto flash completado! +1.0 punto extra ⚡');
   };
 
   const handleToggleRestDay = async () => {
     if (!user) return;
-    const currentlyRest = Boolean(todayLog.restDay);
+    const currentlyRest = Boolean(activeLog.restDay);
 
     if (!currentlyRest && restWeekStatus.used && !restWeekStatus.isToday) {
-      showToast('Ya usaste tu comodín de día libre esta semana');
+      showToast('Ya usaste tu comodín de día libre esa semana');
       return;
     }
 
     await setDoc(
-      doc(db, 'users', user.uid, 'dailyLogs', todayKey),
+      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
       {
-        date: todayKey,
+        date: activeDayKey,
         restDay: !currentlyRest,
         updatedAt: serverTimestamp(),
       },
@@ -580,10 +971,10 @@ export default function App() {
 
     if (!currentlyRest) {
       await pushNotification(
-        'ha activado su comodín de día libre esta semana 🏖️',
+        `ha activado su comodín de día libre (${activeDayLabel}) 🏖️`,
         'rest'
       );
-      showToast('Comodín activado: hoy tu media está a salvo 🏖️');
+      showToast('Comodín activado: media a salvo 🏖️');
     } else {
       showToast('Comodín desactivado');
     }
@@ -599,6 +990,48 @@ export default function App() {
       await pushNotification(`cambió la apuesta de la semana: "${text}" 🏆`, 'cheer');
     }
     showToast('Apuesta semanal guardada 🏆');
+  };
+
+  // Guardar premio en la hucha y fijar nueva apuesta
+  const handleSaveToJarAndNewBet = async ({ savePrize, nextBet }) => {
+    if (!couple?.id) return;
+    const currentJar = Array.isArray(couple.betJar) ? [...couple.betJar] : [];
+    if (savePrize && wrappedData?.bet && wrappedData?.winnerUid) {
+      const exists = currentJar.some((j) => j.weekId === wrappedData.weekId);
+      if (!exists) {
+        currentJar.unshift({
+          id: `bet_${Date.now()}`,
+          weekId: wrappedData.weekId,
+          weekLabel: wrappedData.rangeLabel,
+          prize: wrappedData.bet,
+          winnerUid: wrappedData.winnerUid,
+          winnerName: wrappedData.winnerName,
+          redeemed: false,
+        });
+      }
+    }
+    await updateDoc(doc(db, 'couples', couple.id), {
+      betJar: currentJar,
+      weeklyBet: nextBet,
+      weeklyBetUpdatedAt: serverTimestamp(),
+    });
+    if (nextBet) {
+      await pushNotification(
+        `ha fijado la apuesta de la nueva semana: "${nextBet}" 🏆`,
+        'cheer'
+      );
+    }
+    showToast('¡Nueva semana iniciada! 🚀');
+  };
+
+  const handleRedeemBetItem = async (itemId) => {
+    if (!couple?.id) return;
+    const currentJar = Array.isArray(couple.betJar) ? [...couple.betJar] : [];
+    const updated = currentJar.map((item) =>
+      item.id === itemId ? { ...item, redeemed: true, redeemedAt: Date.now() } : item
+    );
+    await updateDoc(doc(db, 'couples', couple.id), { betJar: updated });
+    showToast('Premio marcado como canjeado ✓');
   };
 
   const handleSaveCustomCheers = async (list) => {
@@ -660,7 +1093,7 @@ export default function App() {
       );
       showToast('Multa de +2.000 pasos aplicada 🚩');
     } else {
-      await pushNotification('ha perdonado tu capricho de hoy 😇💚', 'cheer');
+      await pushNotification('ha perdonado tu capricho 😇💚', 'cheer');
       showToast('Capricho perdonado 😇');
     }
   };
@@ -686,6 +1119,7 @@ export default function App() {
       const coupleDoc = await addDoc(collection(db, 'couples'), {
         members: [data.uid, user.uid],
         weeklyBet: 'Quien pierda paga el café ☕',
+        betJar: [],
         streakMinScore: 6,
         createdAt: serverTimestamp(),
       });
@@ -762,9 +1196,9 @@ export default function App() {
   };
 
   const handleToggleCustomHabit = async (habit) => {
-    const current = Boolean(todayLog.custom?.[habit.id]);
-    const nextCustom = { ...(todayLog.custom || {}), [habit.id]: !current };
-    await updateTodayField(
+    const current = Boolean(activeLog.custom?.[habit.id]);
+    const nextCustom = { ...(activeLog.custom || {}), [habit.id]: !current };
+    await updateDayField(
       'custom',
       nextCustom,
       !current ? `ha completado "${habit.title}" ✨` : null
@@ -813,34 +1247,34 @@ export default function App() {
     return <AuthScreen />;
   }
 
-  const myEnergyMeta = getEnergyMeta(todayLog.energy);
-
   const getCoreStatusText = (id) => {
     if (id === 'eat') {
-      const slips = todayLog.eat?.slips?.length || 0;
-      if (todayLog.eat?.done)
+      const slips = activeLog.eat?.slips?.length || 0;
+      if (activeLog.eat?.done)
         return slips ? `Cumplido (${slips} capricho)` : 'Día limpio ✓';
-      return slips ? `${slips} capricho hoy` : 'Pendiente hoy';
+      return slips ? `${slips} capricho` : 'Pendiente';
     }
     if (id === 'sport') {
-      if (todayLog.sport?.done)
-        return `${todayLog.sport.type} · ${todayLog.sport.minutes}m ✓`;
+      if (activeLog.sport?.done)
+        return `${activeLog.sport.type} · ${activeLog.sport.minutes}m ✓`;
       return 'Sin registrar';
     }
     if (id === 'steps') {
-      const count = todayLog.steps?.count || 0;
-      const goal = (myGoals.stepsGoal || 10000) + myTodayFineSteps;
+      const count = activeLog.steps?.count || 0;
+      const goal = (myGoals.stepsGoal || 10000) + myActiveFineSteps;
       return `${count.toLocaleString('es-ES')} / ${goal.toLocaleString('es-ES')}`;
     }
     if (id === 'screen') {
-      if (todayLog.screen?.done) return `≤ ${myGoals.screenLimitHours}h cumplido ✓`;
-      if (todayLog.screen?.hours) return `${todayLog.screen.hours}h hoy`;
+      if (activeLog.screen?.done) return `≤ ${myGoals.screenLimitHours}h cumplido ✓`;
+      if (activeLog.screen?.hours) return `${activeLog.screen.hours}h`;
       return `Máx. ${myGoals.screenLimitHours}h/día`;
     }
     if (id === 'sleep') {
-      if (todayLog.sleep?.done)
-        return todayLog.sleep.hours
-          ? `${todayLog.sleep.hours}h dormidas ✓`
+      if (activeLog.sleep?.checkedInAt)
+        return `Dormir ${activeLog.sleep.checkedInAt} ✓`;
+      if (activeLog.sleep?.done)
+        return activeLog.sleep.hours
+          ? `${activeLog.sleep.hours}h dormidas ✓`
           : 'Cumplido ✓';
       return `Meta ${myGoals.sleepBedtime}`;
     }
@@ -856,33 +1290,35 @@ export default function App() {
           </div>
         )}
 
-        {/* Cabecera superior (botón Animar solo en la pantalla de Pique) */}
-        <header className="flex items-center justify-between pt-2 pb-4 gap-2">
+        {/* Cabecera superior */}
+        <header className="flex items-center justify-between pt-2 pb-3 gap-2">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E] capitalize">
-              {formatNiceToday()}
+              {editingYesterday
+                ? `Editando ayer · ${formatShortDate(yesterdayKey)}`
+                : formatNiceToday()}
             </p>
-            <div className="flex items-center gap-2 mt-0.5">
-              <h1 className="text-xl font-extrabold tracking-tight text-[#1F201D] truncate">
-                Hola, {myProfile?.firstName || 'HealthDuo'}
-              </h1>
-              <button
-                type="button"
-                onClick={handleCycleEnergy}
-                title="Pulsa para cambiar tu nivel de energía hoy"
-                className="px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 border border-[#E6DFD3] active:scale-95 transition-transform shrink-0"
-                style={{
-                  backgroundColor: myEnergyMeta ? myEnergyMeta.bg : '#FFFFFF',
-                  color: myEnergyMeta ? myEnergyMeta.text : '#7B756C',
-                }}
-              >
-                <span>{myEnergyMeta ? myEnergyMeta.emoji : '🔋'}</span>
-                <span>{myEnergyMeta ? myEnergyMeta.label : 'Energía'}</span>
-              </button>
-            </div>
+            <h1 className="text-xl font-extrabold tracking-tight text-[#1F201D] truncate">
+              Hola, {myProfile?.firstName || 'HealthDuo'}
+            </h1>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {tab === 'today' && (
+              <button
+                type="button"
+                onClick={() => setEditingYesterday((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1 border transition-colors ${
+                  editingYesterday
+                    ? 'bg-[#1F201D] text-white border-[#1F201D]'
+                    : 'bg-white text-[#5E5951] border-[#E6DFD3]'
+                }`}
+              >
+                <RotateCcw className="w-3 h-3" />
+                {editingYesterday ? 'Volver a hoy' : 'Cerrar ayer'}
+              </button>
+            )}
+
             {tab === 'feed' && (
               <button
                 onClick={() =>
@@ -897,6 +1333,7 @@ export default function App() {
                 Animar
               </button>
             )}
+
             <button
               onClick={openFeedTab}
               className="relative w-9 h-9 rounded-full bg-white border border-[#E6DFD3] flex items-center justify-center"
@@ -935,24 +1372,75 @@ export default function App() {
         )}
 
         {tab === 'today' && (
-          <main className="space-y-4 pb-28">
+          <main className="space-y-3.5 pb-28">
+            {/* 1. Estado de ánimo desplegable estilo Insight Timer */}
+            <MoodSelector
+              selectedMood={activeLog.mood}
+              onSelectMood={handleSelectMood}
+              dayLabel={activeDayLabel}
+              partnerName={partnerProfile?.firstName}
+              partnerMood={partnerActiveLog.mood}
+            />
+
+            {/* 2. Anillo de puntuación */}
             <WellnessRing
               score={myScoreObj.score}
               completed={myScoreObj.completed}
               total={myScoreObj.total}
               isRestDay={myScoreObj.isRestDay}
-              todayLog={todayLog}
+              bonusPoints={myScoreObj.bonusPoints}
+              dayLabel={activeDayLabel}
+              todayLog={activeLog}
               goals={myGoals}
-              todayFineSteps={myTodayFineSteps}
+              todayFineSteps={myActiveFineSteps}
               partnerName={partnerProfile?.firstName}
               partnerScore={partnerScoreObj.score}
               partnerIsRestDay={partnerScoreObj.isRestDay}
-              partnerEnergy={partnerTodayLog.energy}
+              partnerMood={partnerActiveLog.mood}
+              partnerPeriod={Boolean(partnerActiveLog.period)}
               sharedStreak={sharedStreakInfo.streak}
               weeklyBet={couple?.weeklyBet}
               onOpenBet={() => setTab('week')}
             />
 
+            {/* 3. Reto Flash 24h activo (si te han lanzado uno o lanzaste uno) */}
+            {activeIncomingFlash && (
+              <div className="bg-[#F6E6A8]/85 border border-[#DFC76C] rounded-3xl p-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#7A6017] flex items-center gap-1">
+                    <Zap className="w-3.5 h-3.5" />
+                    Reto flash de {activeIncomingFlash.senderName} (+1.0 pt) ·{' '}
+                    {formatHoursRemaining(activeIncomingFlash.expiresAt)}
+                  </p>
+                  <p className="text-sm font-extrabold text-[#1F201D] truncate mt-0.5">
+                    {activeIncomingFlash.title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCompleteFlashChallenge(activeIncomingFlash)}
+                  className="px-3.5 py-2 rounded-2xl bg-[#1F201D] text-white text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                >
+                  ¡Hecho! ✓
+                </button>
+              </div>
+            )}
+
+            {activeOutgoingFlash && !activeIncomingFlash && (
+              <div className="bg-white/90 border border-[#EDE7DC] rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#5E5951] truncate">
+                  ⚡ Reto enviado a {partnerProfile?.firstName}:{' '}
+                  <strong className="text-[#1F201D]">
+                    {activeOutgoingFlash.title}
+                  </strong>
+                </span>
+                <span className="text-[10px] font-bold text-[#8C877E] shrink-0 ml-2">
+                  {formatHoursRemaining(activeOutgoingFlash.expiresAt)}
+                </span>
+              </div>
+            )}
+
+            {/* 4. Tira rápida de fotos-prueba (24h) */}
             {proofs.length > 0 && (
               <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                 {proofs.slice(0, 6).map((proof) => (
@@ -981,49 +1469,77 @@ export default function App() {
               </div>
             )}
 
+            {/* 5. Cabecera de hábitos + Comodín día libre + Semana de regla + Reto flash */}
             <div>
-              <div className="flex items-center justify-between px-1 mb-2.5">
+              <div className="flex items-center justify-between px-1 mb-2 gap-1.5">
                 <h2 className="text-sm font-extrabold text-[#1F201D]">
-                  Hábitos de hoy
+                  Hábitos de {activeDayLabel}
                 </h2>
-                <button
-                  type="button"
-                  onClick={handleToggleRestDay}
-                  className={`text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 transition-all ${
-                    todayLog.restDay
-                      ? 'bg-[#F6E6A8] text-[#6E5611]'
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  {myGoals.showPeriodTracker !== false && (
+                    <button
+                      type="button"
+                      onClick={handleTogglePeriod}
+                      className={`text-[11px] font-bold px-2.5 py-1 rounded-full transition-all ${
+                        activeLog.period
+                          ? 'bg-[#EDD5E2] text-[#7A395D]'
+                          : 'bg-white border border-[#E6DFD3] text-[#6F6A61]'
+                      }`}
+                    >
+                      {activeLog.period ? 'Regla 🌸 ✓' : 'Regla 🌸'}
+                    </button>
+                  )}
+
+                  {partnerProfile && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal('flash')}
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#F6E6A8]/80 text-[#7A6017] flex items-center gap-1"
+                    >
+                      <Zap className="w-3 h-3" />
+                      Reto 24h
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleToggleRestDay}
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 transition-all ${
+                      activeLog.restDay
+                        ? 'bg-[#F6E6A8] text-[#6E5611]'
+                        : restWeekStatus.used
+                        ? 'bg-[#EFEAE0] text-[#9A948A]'
+                        : 'bg-white border border-[#E6DFD3] text-[#5E5951]'
+                    }`}
+                  >
+                    <Coffee className="w-3 h-3" />
+                    {activeLog.restDay
+                      ? 'Día libre ✓'
                       : restWeekStatus.used
-                      ? 'bg-[#EFEAE0] text-[#9A948A]'
-                      : 'bg-white border border-[#E6DFD3] text-[#5E5951]'
-                  }`}
-                >
-                  <Coffee className="w-3 h-3" />
-                  {todayLog.restDay
-                    ? 'Día libre activo 🏖️'
-                    : restWeekStatus.used
-                    ? 'Comodín usado'
-                    : 'Comodín día libre'}
-                </button>
+                      ? 'Comodín usado'
+                      : 'Día libre'}
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 {CORE_HABITS.map((habit) => {
                   const Icon = HABIT_ICONS[habit.id];
-                  const extraFine = habit.id === 'steps' ? myTodayFineSteps : 0;
-                  const done = isHabitDone(habit.id, todayLog, myGoals, extraFine);
+                  const extraFine = habit.id === 'steps' ? myActiveFineSteps : 0;
+                  const done = isHabitDone(habit.id, activeLog, myGoals, extraFine);
                   const partnerDone = partnerProfile
                     ? isHabitDone(
                         habit.id,
-                        partnerTodayLog,
+                        partnerActiveLog,
                         partnerGoals,
-                        habit.id === 'steps' ? partnerTodayFineSteps : 0
+                        habit.id === 'steps' ? partnerActiveFineSteps : 0
                       )
                     : false;
                   const weekProg = getHabitWeeklyProgress(
                     habit,
                     myLogs,
                     myGoals,
-                    todayKey,
+                    activeDayKey,
                     fines,
                     user.uid
                   );
@@ -1072,9 +1588,9 @@ export default function App() {
                           {getCoreStatusText(habit.id)}
                         </p>
 
-                        {habit.id === 'steps' && myTodayFineSteps > 0 && (
+                        {habit.id === 'steps' && myActiveFineSteps > 0 && (
                           <span className="inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FCE8E6] text-[#9E2A2B]">
-                            +{myTodayFineSteps.toLocaleString('es-ES')} multa 🚩
+                            +{myActiveFineSteps.toLocaleString('es-ES')} multa 🚩
                           </span>
                         )}
 
@@ -1103,16 +1619,16 @@ export default function App() {
                 })}
 
                 {myCustomHabits.map((habit) => {
-                  const done = isHabitDone(habit.id, todayLog, myGoals);
+                  const done = isHabitDone(habit.id, activeLog, myGoals);
                   const partnerDone =
                     habit.shared && partnerProfile
-                      ? isHabitDone(habit.id, partnerTodayLog, partnerGoals)
+                      ? isHabitDone(habit.id, partnerActiveLog, partnerGoals)
                       : false;
                   const weekProg = getHabitWeeklyProgress(
                     habit,
                     myLogs,
                     myGoals,
-                    todayKey,
+                    activeDayKey,
                     fines,
                     user.uid
                   );
@@ -1188,6 +1704,30 @@ export default function App() {
                 })}
               </div>
             </div>
+
+            {/* 6. Micro-nota de 1 línea del día (se ve al pulsar el día en el heatmap mensual) */}
+            <form
+              onSubmit={handleSaveDayNote}
+              className="bg-white/90 rounded-2xl p-2.5 border border-[#EDE7DC] flex items-center gap-2"
+            >
+              <FileText className="w-4 h-4 text-[#8C877E] ml-1.5 shrink-0" />
+              <input
+                type="text"
+                maxLength={100}
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder={`Micro-nota de ${activeDayLabel} (ej. Reventada pero cumplí)...`}
+                className="flex-1 bg-transparent text-xs font-medium text-[#1F201D] placeholder:text-[#A39D93] focus:outline-none"
+              />
+              {noteDraft !== (activeLog.note || '') && (
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-bold shrink-0"
+                >
+                  Guardar
+                </button>
+              )}
+            </form>
           </main>
         )}
 
@@ -1202,11 +1742,15 @@ export default function App() {
             myCustomHabits={myCustomHabits}
             partnerCustomHabits={partnerCustomHabits}
             fines={fines}
+            flashChallenges={flashChallenges}
+            betJar={couple?.betJar || []}
             weeklyBet={couple?.weeklyBet || ''}
             streakMinScore={streakMinScore}
             sharedStreakInfo={sharedStreakInfo}
             todayKey={todayKey}
             onSaveWeeklyBet={handleSaveWeeklyBet}
+            onRedeemBetItem={handleRedeemBetItem}
+            onOpenWrapped={() => setActiveModal('wrapped')}
           />
         )}
 
@@ -1230,6 +1774,7 @@ export default function App() {
             myProfile={myProfile}
             partnerProfile={partnerProfile}
             myCustomHabits={myCustomHabits}
+            shortcutToken={myProfile?.shortcutToken || ''}
             onLinkPartner={handleLinkPartner}
             onSaveGoals={handleSaveGoals}
             onSavePushSubscription={handleSavePushSubscription}
@@ -1298,41 +1843,43 @@ export default function App() {
       {/* Modales */}
       {activeModal === 'eat' && (
         <EatModal
-          log={todayLog}
-          onSave={(val, msg, photo) => updateTodayField('eat', val, msg, photo, 'habit')}
+          log={activeLog}
+          onSave={(val, msg, photo) => updateDayField('eat', val, msg, photo, 'habit')}
           onSaveSlip={handleSaveSlip}
           onClose={() => setActiveModal(null)}
         />
       )}
       {activeModal === 'sport' && (
         <SportModal
-          log={todayLog}
-          onSave={(val, msg, photo) => updateTodayField('sport', val, msg, photo, 'habit')}
+          log={activeLog}
+          onSave={(val, msg, photo) => updateDayField('sport', val, msg, photo, 'habit')}
           onClose={() => setActiveModal(null)}
         />
       )}
       {activeModal === 'steps' && (
         <StepsModal
-          log={todayLog}
+          log={activeLog}
           goals={myGoals}
-          fineSteps={myTodayFineSteps}
-          onSave={(val, msg) => updateTodayField('steps', val, msg)}
+          fineSteps={myActiveFineSteps}
+          shortcutToken={myProfile?.shortcutToken || ''}
+          onSave={(val, msg) => updateDayField('steps', val, msg)}
           onClose={() => setActiveModal(null)}
         />
       )}
       {activeModal === 'screen' && (
         <ScreenModal
-          log={todayLog}
+          log={activeLog}
           goals={myGoals}
-          onSave={(val, msg) => updateTodayField('screen', val, msg)}
+          onSave={(val, msg) => updateDayField('screen', val, msg)}
           onClose={() => setActiveModal(null)}
         />
       )}
       {activeModal === 'sleep' && (
         <SleepModal
-          log={todayLog}
+          log={activeLog}
           goals={myGoals}
-          onSave={(val, msg) => updateTodayField('sleep', val, msg)}
+          onGoodnightCheckIn={handleGoodnightCheckIn}
+          onSave={(val, msg) => updateDayField('sleep', val, msg)}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -1340,6 +1887,22 @@ export default function App() {
         <AddHabitModal
           hasPartner={Boolean(partnerProfile)}
           onCreate={handleCreateCustomHabit}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'flash' && (
+        <FlashChallengeModal
+          partnerName={partnerProfile?.firstName}
+          usedThisWeek={myFlashUsedThisWeek}
+          onLaunch={handleLaunchFlashChallenge}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === 'wrapped' && (
+        <WeeklyWrappedModal
+          wrappedData={wrappedData}
+          currentBet={couple?.weeklyBet || ''}
+          onSaveToJarAndNewBet={handleSaveToJarAndNewBet}
           onClose={() => setActiveModal(null)}
         />
       )}

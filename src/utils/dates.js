@@ -2,6 +2,12 @@ export function getTodayKey() {
   return formatDateKey(new Date());
 }
 
+export function getYesterdayKey(todayKey = getTodayKey()) {
+  const dt = parseDateKey(todayKey);
+  dt.setDate(dt.getDate() - 1);
+  return formatDateKey(dt);
+}
+
 export function formatDateKey(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -37,10 +43,10 @@ export function getLast7Days(baseKey = getTodayKey()) {
   return days;
 }
 
-// Semana calendario en España: Lunes a Domingo para cualquier fecha
+// Semana calendario en España: Lunes a Domingo
 export function getWeekKeysForDate(dateKey = getTodayKey()) {
   const dt = parseDateKey(dateKey);
-  const day = dt.getDay(); // 0=Dom, 1=Lun ... 6=Sab
+  const day = dt.getDay();
   const diffToMonday = day === 0 ? -6 : 1 - day;
   const monday = new Date(dt);
   monday.setDate(dt.getDate() + diffToMonday);
@@ -54,6 +60,12 @@ export function getWeekKeysForDate(dateKey = getTodayKey()) {
   return keys;
 }
 
+export function getPreviousWeekKeys(todayKey = getTodayKey()) {
+  const dt = parseDateKey(todayKey);
+  dt.setDate(dt.getDate() - 7);
+  return getWeekKeysForDate(formatDateKey(dt));
+}
+
 export function getRemainingWeekDaysIncluding(dateKey = getTodayKey()) {
   const weekKeys = getWeekKeysForDate(dateKey);
   const idx = weekKeys.indexOf(dateKey);
@@ -61,7 +73,6 @@ export function getRemainingWeekDaysIncluding(dateKey = getTodayKey()) {
   return 7 - idx;
 }
 
-// Cuadrícula mensual tipo GitHub: 5 semanas completas alineadas Lunes -> Domingo
 export function getMonthlyHeatmapGrid(baseKey = getTodayKey(), weeks = 5) {
   const today = parseDateKey(baseKey);
   const todayStr = formatDateKey(today);
@@ -134,4 +145,13 @@ export function generateInviteCode() {
     code += chars[Math.floor(Math.random() * chars.length)];
   }
   return code;
+}
+
+export function generateShortcutToken() {
+  const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let tok = 'hdt_';
+  for (let i = 0; i < 20; i++) {
+    tok += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return tok;
 }

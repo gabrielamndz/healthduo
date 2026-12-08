@@ -1,24 +1,28 @@
 import React from 'react';
-import { Flame, Coffee } from 'lucide-react';
-import { CORE_HABITS, isHabitDone, getEnergyMeta } from '../utils/habits';
+import { Flame, Coffee, Sparkles } from 'lucide-react';
+import { CORE_HABITS, isHabitDone } from '../utils/habits';
+import { MiniMoodBadge } from './MoodSelector';
 
 export default function WellnessRing({
   score,
   completed,
   total,
   isRestDay,
+  bonusPoints = 0,
+  dayLabel = 'hoy',
   todayLog,
   goals,
   todayFineSteps = 0,
   partnerName,
   partnerScore,
   partnerIsRestDay,
-  partnerEnergy,
+  partnerMood,
+  partnerPeriod,
   sharedStreak = 0,
   weeklyBet = '',
   onOpenBet,
 }) {
-  const size = 192;
+  const size = 188;
   const strokeWidth = 17;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -26,7 +30,6 @@ export default function WellnessRing({
   const segments = CORE_HABITS;
   const gap = 8;
   const segLen = circumference / segments.length - gap;
-  const partnerEnergyMeta = getEnergyMeta(partnerEnergy);
 
   return (
     <div className="bg-white/85 backdrop-blur-sm rounded-[30px] p-5 border border-[#EDE7DC] shadow-[0_6px_28px_rgba(31,32,29,0.04)] flex flex-col items-center">
@@ -34,19 +37,26 @@ export default function WellnessRing({
       <div className="w-full flex items-start justify-between gap-2 mb-2">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E]">
-            {isRestDay ? 'Comodín activado' : 'Puntuación de hoy'}
+            {isRestDay ? 'Comodín activado' : `Puntuación de ${dayLabel}`}
           </p>
           <p className="text-sm font-semibold text-[#1F201D]">
             {isRestDay
               ? 'Día libre protegido 🏖️'
               : `${completed} de ${total} hábitos completados`}
           </p>
-          {sharedStreak > 0 && partnerName && (
-            <span className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F6E6A8]/80 text-[#7A6017]">
-              <Flame className="w-3 h-3" />
-              Racha juntos: {sharedStreak} {sharedStreak === 1 ? 'día' : 'días'}
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+            {sharedStreak > 0 && partnerName && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F6E6A8]/80 text-[#7A6017]">
+                <Flame className="w-3 h-3" />
+                Racha juntos: {sharedStreak} {sharedStreak === 1 ? 'día' : 'días'}
+              </span>
+            )}
+            {bonusPoints > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DCE5D8] text-[#3D6A37]">
+                <Sparkles className="w-3 h-3" />+{bonusPoints.toFixed(1)} bonus
+              </span>
+            )}
+          </div>
         </div>
 
         {partnerName && (
@@ -55,12 +65,9 @@ export default function WellnessRing({
               <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8C877E]">
                 {partnerName}
               </p>
-              {partnerEnergyMeta && (
-                <span
-                  title={`Energía de ${partnerName}: ${partnerEnergyMeta.label} (${partnerEnergyMeta.partnerHint})`}
-                  className="text-xs leading-none"
-                >
-                  {partnerEnergyMeta.emoji}
+              {partnerPeriod && (
+                <span title="Semana de regla 🌸" className="text-xs leading-none">
+                  🌸
                 </span>
               )}
             </div>
@@ -74,6 +81,11 @@ export default function WellnessRing({
                 </>
               )}
             </p>
+            {partnerMood && (
+              <div className="mt-1 flex justify-end">
+                <MiniMoodBadge moodId={partnerMood} />
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -99,11 +111,7 @@ export default function WellnessRing({
                 r={radius}
                 fill="none"
                 stroke={
-                  isRestDay
-                    ? '#EAD07A'
-                    : done
-                    ? seg.ringColor
-                    : '#EFEAE0'
+                  isRestDay ? '#EAD07A' : done ? seg.ringColor : '#EFEAE0'
                 }
                 strokeWidth={strokeWidth}
                 strokeLinecap="round"

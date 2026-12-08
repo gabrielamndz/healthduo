@@ -8,6 +8,8 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
+  Gift,
+  Sparkles,
 } from 'lucide-react';
 import {
   getLast7Days,
@@ -22,6 +24,7 @@ import {
   isHabitDone,
   getHabitWeeklyTarget,
   getFineStepsForUserOnDate,
+  computeAutoCorrelations,
   DEFAULT_GOALS,
 } from '../utils/habits';
 
@@ -71,18 +74,22 @@ export default function WeeklyView({
   myCustomHabits,
   partnerCustomHabits,
   fines = [],
+  flashChallenges = [],
+  betJar = [],
   weeklyBet = '',
   streakMinScore = 6,
   sharedStreakInfo,
   todayKey,
   onSaveWeeklyBet,
+  onRedeemBetItem,
+  onOpenWrapped,
 }) {
   const [viewMode, setViewMode] = useState('week'); // 'week' | 'month'
   const [showHabitsBreakdown, setShowHabitsBreakdown] = useState(false);
 
   const [editingBet, setEditingBet] = useState(false);
   const [betDraft, setBetDraft] = useState(weeklyBet || '');
-  const [heatmapMode, setHeatmapMode] = useState('me'); // 'me' | 'partner' | 'both'
+  const [heatmapMode, setHeatmapMode] = useState('me');
   const [selectedCell, setSelectedCell] = useState(null);
 
   const days = useMemo(() => getLast7Days(todayKey), [todayKey]);
@@ -94,7 +101,6 @@ export default function WeeklyView({
     setBetDraft(weeklyBet || '');
   }, [weeklyBet]);
 
-  // Datos de los últimos 7 días
   const dailyData = useMemo(
     () =>
       days.map((d) => {
@@ -103,6 +109,9 @@ export default function WeeklyView({
           dateKey: d.key,
           fines,
           uid: myUid,
+          partnerLog: partnerLogs[d.key],
+          partnerGoals,
+          flashChallenges,
         });
         const partnerRes = partnerProfile
           ? calculateDayScore(
@@ -114,6 +123,9 @@ export default function WeeklyView({
                 dateKey: d.key,
                 fines,
                 uid: partnerUid,
+                partnerLog: myLogs[d.key],
+                partnerGoals: myGoals,
+                flashChallenges,
               }
             )
           : { score: 0, completed: 0, total: 5, isRestDay: false };
@@ -136,6 +148,7 @@ export default function WeeklyView({
       myGoals,
       partnerGoals,
       fines,
+      flashChallenges,
       myUid,
       partnerUid,
       partnerProfile,
@@ -161,7 +174,6 @@ export default function WeeklyView({
     ? `${partnerProfile.firstName} va ganando por ${partnerTotal - myTotal} hábitos`
     : '¡Empate técnico esta semana!';
 
-  // Datos de los últimos 30 días (Vista de Mes)
   const monthStats = useMemo(() => {
     let myScoreSum = 0;
     let myHabitsSum = 0;
@@ -176,6 +188,9 @@ export default function WeeklyView({
         dateKey: k,
         fines,
         uid: myUid,
+        partnerLog: partnerLogs[k],
+        partnerGoals,
+        flashChallenges,
       });
       myScoreSum += myRes.score;
       myHabitsSum += myRes.completed;
@@ -191,6 +206,9 @@ export default function WeeklyView({
             dateKey: k,
             fines,
             uid: partnerUid,
+            partnerLog: myLogs[k],
+            partnerGoals: myGoals,
+            flashChallenges,
           }
         );
         partnerScoreSum += pRes.score;
@@ -199,14 +217,11 @@ export default function WeeklyView({
       }
     }
 
-    const myMonthAvg = myScoreSum / last30Keys.length;
-    const partnerMonthAvg = partnerScoreSum / last30Keys.length;
-
     return {
-      myMonthAvg,
+      myMonthAvg: myScoreSum / last30Keys.length,
       myHabitsSum,
       myActiveDays,
-      partnerMonthAvg,
+      partnerMonthAvg: partnerScoreSum / last30Keys.length,
       partnerHabitsSum,
       partnerActiveDays,
     };
@@ -219,6 +234,7 @@ export default function WeeklyView({
     myGoals,
     partnerGoals,
     fines,
+    flashChallenges,
     myUid,
     partnerUid,
     partnerProfile,
@@ -232,13 +248,34 @@ export default function WeeklyView({
     ? `${partnerProfile.firstName} lidera el mes (${monthStats.partnerMonthAvg.toFixed(1)} vs ${monthStats.myMonthAvg.toFixed(1)})`
     : '¡Empate total en los últimos 30 días!';
 
+  const correlations = useMemo(
+    () =>
+      computeAutoCorrelations({
+        myLogs,
+        partnerLogs,
+        myGoals,
+        partnerGoals,
+        myCustomHabits,
+        partnerCustomHabits,
+        partnerName: partnerProfile?.firstName || 'tu pareja',
+      }),
+    [
+      myLogs,
+      partnerLogs,
+      myGoals,
+      partnerGoals,
+      myCustomHabits,
+      partnerCustomHabits,
+      partnerProfile?.firstName,
+    ]
+  );
+
   const handleSaveBet = async (e) => {
     e.preventDefault();
     await onSaveWeeklyBet(betDraft.trim());
     setEditingBet(false);
   };
 
-  // Heatmap mensual (5 semanas, Lunes a Domingo)
   const heatmapCells = useMemo(
     () =>
       getMonthlyHeatmapGrid(todayKey, 5).map((cell) => {
@@ -248,6 +285,9 @@ export default function WeeklyView({
           dateKey: cell.key,
           fines,
           uid: myUid,
+          partnerLog: partnerLogs[cell.key],
+          partnerGoals,
+          flashChallenges,
         });
         const partnerRes = partnerProfile
           ? calculateDayScore(
@@ -259,6 +299,9 @@ export default function WeeklyView({
                 dateKey: cell.key,
                 fines,
                 uid: partnerUid,
+                partnerLog: myLogs[cell.key],
+                partnerGoals: myGoals,
+                flashChallenges,
               }
             )
           : { score: 0, completed: 0, isRestDay: false };
@@ -281,8 +324,12 @@ export default function WeeklyView({
           isRestDay,
           myScore: myRes.score,
           myRest: myRes.isRestDay,
+          myNote: myLogs[cell.key]?.note || '',
+          myPeriod: Boolean(myLogs[cell.key]?.period),
           partnerScore: partnerRes.score,
           partnerRest: partnerRes.isRestDay,
+          partnerNote: partnerLogs[cell.key]?.note || '',
+          partnerPeriod: Boolean(partnerLogs[cell.key]?.period),
         };
       }),
     [
@@ -294,6 +341,7 @@ export default function WeeklyView({
       myGoals,
       partnerGoals,
       fines,
+      flashChallenges,
       myUid,
       partnerUid,
       partnerProfile,
@@ -302,6 +350,7 @@ export default function WeeklyView({
   );
 
   const streak = sharedStreakInfo?.streak || 0;
+  const pendingPrizes = (betJar || []).filter((item) => !item.redeemed);
 
   return (
     <div className="space-y-4 pb-28">
@@ -342,16 +391,25 @@ export default function WeeklyView({
                   <Trophy className="w-3.5 h-3.5" />
                   Esta semana jugamos por
                 </span>
-                {!editingBet && (
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setEditingBet(true)}
-                    className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 text-[#1F201D] flex items-center gap-1"
+                    onClick={onOpenWrapped}
+                    className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 text-[#7A6017]"
                   >
-                    <Pencil className="w-3 h-3" />
-                    Editar
+                    Cerrar semana
                   </button>
-                )}
+                  {!editingBet && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingBet(true)}
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/80 text-[#1F201D] flex items-center gap-1"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      Editar
+                    </button>
+                  )}
+                </div>
               </div>
 
               {editingBet ? (
@@ -378,6 +436,47 @@ export default function WeeklyView({
                     'Sin apuesta todavía — pulsa Editar y poned un premio 🏆'}
                 </p>
               )}
+            </div>
+          )}
+
+          {/* 1b. Hucha de apuestas pendientes (Premios por cobrar) */}
+          {partnerProfile && pendingPrizes.length > 0 && (
+            <div className="bg-white/90 rounded-[28px] p-4 border border-[#EDE7DC] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-[#1F201D] flex items-center gap-1.5">
+                  <Gift className="w-4 h-4 text-[#8C5374]" />
+                  Hucha de apuestas pendientes ({pendingPrizes.length})
+                </span>
+              </div>
+              <div className="space-y-2">
+                {pendingPrizes.map((item) => {
+                  const iWon = item.winnerUid === myUid;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#1F201D] truncate">
+                          {iWon
+                            ? `${partnerProfile.firstName} te debe: ${item.prize}`
+                            : `Le debes a ${partnerProfile.firstName}: ${item.prize}`}
+                        </p>
+                        <p className="text-[10px] text-[#8C877E]">
+                          Semana {item.weekLabel}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRedeemBetItem(item.id)}
+                        className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-bold shrink-0 active:scale-95 transition-transform"
+                      >
+                        Canjeado ✓
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -656,7 +755,7 @@ export default function WeeklyView({
             </div>
           </div>
 
-          {/* 2. Mapa mensual tipo Heatmap (estilo GitHub) */}
+          {/* 2. Mapa mensual tipo Heatmap (con micro-notas y regla) */}
           <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC]">
             <div className="flex items-center justify-between gap-2 mb-3">
               <h3 className="text-sm font-extrabold text-[#1F201D] flex items-center gap-1.5">
@@ -711,73 +810,114 @@ export default function WeeklyView({
             </div>
 
             <div className="grid grid-cols-7 gap-1.5">
-              {heatmapCells.map((cell) => (
-                <button
-                  key={cell.key}
-                  type="button"
-                  disabled={cell.isFuture}
-                  onClick={() => setSelectedCell(cell)}
-                  className={`aspect-square rounded-xl flex items-center justify-center text-[10px] font-bold transition-transform active:scale-95 ${getHeatmapCellColor(
-                    cell.score,
-                    cell.isRestDay,
-                    heatmapMode,
-                    cell.isFuture
-                  )} ${
-                    cell.isToday ? 'ring-2 ring-[#1F201D] ring-offset-1' : ''
-                  } ${
-                    cell.isFuture
-                      ? 'text-[#CFC8BC]'
-                      : cell.score >= 7 && !cell.isRestDay
-                      ? 'text-white'
-                      : 'text-[#524E47]'
-                  }`}
-                >
-                  {cell.dayNum}
-                </button>
-              ))}
+              {heatmapCells.map((cell) => {
+                const hasNote = Boolean(cell.myNote || cell.partnerNote);
+                const hasPeriod =
+                  heatmapMode === 'partner' ? cell.partnerPeriod : cell.myPeriod;
+                return (
+                  <button
+                    key={cell.key}
+                    type="button"
+                    disabled={cell.isFuture}
+                    onClick={() => setSelectedCell(cell)}
+                    className={`relative aspect-square rounded-xl flex items-center justify-center text-[10px] font-bold transition-transform active:scale-95 ${getHeatmapCellColor(
+                      cell.score,
+                      cell.isRestDay,
+                      heatmapMode,
+                      cell.isFuture
+                    )} ${
+                      cell.isToday ? 'ring-2 ring-[#1F201D] ring-offset-1' : ''
+                    } ${
+                      cell.isFuture
+                        ? 'text-[#CFC8BC]'
+                        : cell.score >= 7 && !cell.isRestDay
+                        ? 'text-white'
+                        : 'text-[#524E47]'
+                    }`}
+                  >
+                    {cell.dayNum}
+                    {!cell.isFuture && hasPeriod && (
+                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#D96B98]" />
+                    )}
+                    {!cell.isFuture && hasNote && (
+                      <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[#1F201D]/60" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {selectedCell && !selectedCell.isFuture && (
-              <div className="mt-3 bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs">
-                <span className="font-bold text-[#1F201D] capitalize">
-                  {formatShortDate(selectedCell.key)}
-                </span>
-                <span className="text-[#5E5951] font-semibold">
-                  Tú:{' '}
-                  <strong>
-                    {selectedCell.myRest
-                      ? 'Libre 🏖️'
-                      : `${selectedCell.myScore.toFixed(1)}`}
-                  </strong>
-                  {partnerProfile && (
-                    <>
-                      {' '}
-                      · {partnerProfile.firstName}:{' '}
-                      <strong>
-                        {selectedCell.partnerRest
-                          ? 'Libre 🏖️'
-                          : `${selectedCell.partnerScore.toFixed(1)}`}
-                      </strong>
-                    </>
-                  )}
-                </span>
+              <div className="mt-3 bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl p-3 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#1F201D] capitalize">
+                    {formatShortDate(selectedCell.key)}{' '}
+                    {selectedCell.myPeriod ? '🌸' : ''}
+                  </span>
+                  <span className="text-[#5E5951] font-semibold">
+                    Tú:{' '}
+                    <strong>
+                      {selectedCell.myRest
+                        ? 'Libre 🏖️'
+                        : `${selectedCell.myScore.toFixed(1)}`}
+                    </strong>
+                    {partnerProfile && (
+                      <>
+                        {' '}
+                        · {partnerProfile.firstName}:{' '}
+                        <strong>
+                          {selectedCell.partnerRest
+                            ? 'Libre 🏖️'
+                            : `${selectedCell.partnerScore.toFixed(1)}`}
+                        </strong>
+                      </>
+                    )}
+                  </span>
+                </div>
+                {selectedCell.myNote && (
+                  <p className="text-[11px] text-[#5E5951] italic">
+                    📝 Tú: «{selectedCell.myNote}»
+                  </p>
+                )}
+                {selectedCell.partnerNote && partnerProfile && (
+                  <p className="text-[11px] text-[#5E5951] italic">
+                    📝 {partnerProfile.firstName}: «{selectedCell.partnerNote}»
+                  </p>
+                )}
               </div>
             )}
 
             <div className="flex items-center justify-between mt-3 text-[10px] font-semibold text-[#8C877E]">
-              <span>Pulsa un día para ver detalle</span>
+              <span>Punto rosa = regla · Punto abajo = nota</span>
               <div className="flex items-center gap-1">
-                <span>Menos</span>
                 <span className="w-2.5 h-2.5 rounded bg-[#F3EFE8]" />
                 <span className="w-2.5 h-2.5 rounded bg-[#BED4BA]" />
                 <span className="w-2.5 h-2.5 rounded bg-[#8FB289]" />
                 <span className="w-2.5 h-2.5 rounded bg-[#5B7A56]" />
-                <span>Más</span>
               </div>
             </div>
           </div>
 
-          {/* 3. Desplegable: Cumplimiento mensual por hábito */}
+          {/* 3. Correlaciones automáticas */}
+          <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-2.5">
+            <h3 className="text-sm font-extrabold text-[#1F201D] flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-[#8C5374]" />
+              Lo que dicen vuestros datos
+            </h3>
+            <div className="space-y-2">
+              {correlations.map((c, i) => (
+                <div
+                  key={i}
+                  className="bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl p-3 flex items-start gap-2.5 text-xs text-[#3E3B35] leading-relaxed"
+                >
+                  <span className="text-base leading-none mt-0.5">{c.icon}</span>
+                  <p>{c.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 4. Desplegable: Cumplimiento mensual por hábito */}
           <div className="bg-white/90 rounded-[28px] border border-[#EDE7DC] overflow-hidden">
             <button
               type="button"
