@@ -44,6 +44,7 @@ import {
   isHabitDone,
   calculateDayScore,
 } from './utils/habits';
+import { sendPushNotification } from './utils/push';
 import AuthScreen from './components/AuthScreen';
 import WellnessRing from './components/WellnessRing';
 import WeeklyView from './components/WeeklyView';
@@ -82,7 +83,7 @@ export default function App() {
   const [partnerPersonalHabits, setPartnerPersonalHabits] = useState([]);
 
   const [notifications, setNotifications] = useState([]);
-  const [tab, setTab] = useState('today'); // 'today' | 'week' | 'feed' | 'profile'
+  const [tab, setTab] = useState('today');
   const [activeModal, setActiveModal] = useState(null);
   const [toast, setToast] = useState('');
   const [lastSeenFeedAt, setLastSeenFeedAt] = useState(() => {
@@ -196,7 +197,7 @@ export default function App() {
     return () => unsub();
   }, [partnerUid, sevenDaysAgoKey]);
 
-  // 7. Escuchar hábitos personalizados (propios, pareja y compartidos)
+  // 7. Escuchar hábitos personalizados
   useEffect(() => {
     if (!user) return;
     const unsub = onSnapshot(
@@ -242,7 +243,7 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // 8. Escuchar notificaciones / pique en tiempo real
+  // 8. Escuchar notificaciones en tiempo real
   useEffect(() => {
     if (!couple?.id) {
       setNotifications([]);
@@ -259,17 +260,27 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // Enviar notificación a la pareja
+  // Enviar notificación en la app + Push real al iPhone de la pareja
   const pushNotification = async (message, type = 'habit') => {
     if (!couple?.id || !user || !message) return;
+    const senderName = myProfile?.firstName || 'Tu pareja';
     try {
       await addDoc(collection(db, 'couples', couple.id, 'notifications'), {
         senderUid: user.uid,
-        senderName: myProfile?.firstName || 'Tu pareja',
+        senderName,
         message,
         type,
         createdAt: serverTimestamp(),
       });
+
+      if (partnerProfile?.pushSubscription?.endpoint) {
+        sendPushNotification({
+          subscription: partnerProfile.pushSubscription,
+          title: type === 'cheer' ? 'HealthDuo 💌' : 'HealthDuo 💚',
+          body: `${senderName} ${message}`,
+          url: '/',
+        });
+      }
     } catch (e) {
       console.error('Error enviando aviso:', e);
     }
@@ -409,6 +420,27 @@ export default function App() {
     showToast('Objetivos actualizados ✓');
   };
 
+  const handleSavePushSubscription = async (subscription) => {
+    if (!user) return;
+    await updateDoc(doc(db, 'users', user.uid), {
+      pushSubscription: subscription,
+      pushUpdatedAt: serverTimestamp(),
+    });
+    showToast('Notificaciones guardadas ✓');
+  };
+
+  const handleTestPush = async () => {
+    if (!myProfile?.pushSubscription?.endpoint) {
+      return { ok: false, error: 'Primero activa las notificaciones.' };
+    }
+    return await sendPushNotification({
+      subscription: myProfile.pushSubscription,
+      title: 'HealthDuo 💚',
+      body: '¡Funcionan! Así te llegarán los avisos de tu pareja.',
+      url: '/',
+    });
+  };
+
   const handleCreateCustomHabit = async (habit) => {
     if (!user) return;
     if (habit.shared && couple?.id) {
@@ -510,14 +542,12 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#1F201D]">
       <div className="max-w-md mx-auto px-4 safe-top">
-        {/* Toast flotante */}
         {toast && (
           <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#1F201D] text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap">
             {toast}
           </div>
         )}
 
-        {/* Cabecera superior */}
         <header className="flex items-center justify-between pt-2 pb-4">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E] capitalize">
@@ -551,7 +581,6 @@ export default function App() {
           </div>
         </header>
 
-        {/* Banner si aún no está enlazado en pareja */}
         {!partnerProfile && tab === 'today' && (
           <button
             onClick={() => setTab('profile')}
@@ -574,7 +603,6 @@ export default function App() {
           </button>
         )}
 
-        {/* CONTENIDO SEGÚN PESTAÑA */}
         {tab === 'today' && (
           <main className="space-y-4 pb-28">
             <WellnessRing
@@ -587,7 +615,6 @@ export default function App() {
               partnerScore={partnerScoreObj.score}
             />
 
-            {/* Grid de 2 columnas estilo Wellifize */}
             <div>
               <div className="flex items-center justify-between px-1 mb-2.5">
                 <h2 className="text-sm font-extrabold text-[#1F201D]">
@@ -659,7 +686,6 @@ export default function App() {
                   );
                 })}
 
-                {/* Hábitos personalizados */}
                 {myCustomHabits.map((habit) => {
                   const done = isHabitDone(habit.id, todayLog, myGoals);
                   const partnerDone =
@@ -753,12 +779,13 @@ export default function App() {
             partnerProfile={partnerProfile}
             onLinkPartner={handleLinkPartner}
             onSaveGoals={handleSaveGoals}
+            onSavePushSubscription={handleSavePushSubscription}
+            onTestPush={handleTestPush}
             onLogout={() => signOut(auth)}
           />
         )}
       </div>
 
-      {/* Barra inferior flotante oscura con botón + central */}
       <div className="fixed bottom-0 inset-x-0 z-40 px-4 pb-4 safe-bottom pointer-events-none">
         <nav className="max-w-md mx-auto bg-[#1F201D] text-white rounded-[30px] px-4 py-2.5 flex items-center justify-between shadow-[0_12px_34px_rgba(31,32,29,0.28)] pointer-events-auto">
           <button
@@ -814,7 +841,6 @@ export default function App() {
         </nav>
       </div>
 
-      {/* Modales de hábitos */}
       {activeModal === 'eat' && (
         <EatModal
           log={todayLog}
