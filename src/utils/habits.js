@@ -23,6 +23,97 @@ export const DEFAULT_GOALS = {
   weeklyFreq: DEFAULT_WEEKLY_FREQ,
 };
 
+export const PROFILE_THEMES = [
+  {
+    id: 'classic',
+    name: 'Crema',
+    swatch: '#EFE5D8',
+    pageBg: '#FAF7F2',
+    cardBg: '#FFFFFF',
+    cardBorder: '#EDE7DC',
+    accentBg: '#1F201D',
+    accentText: '#FFFFFF',
+    softBg: '#FAF7F2',
+    softText: '#6F6A61',
+  },
+  {
+    id: 'rose',
+    name: 'Rosa',
+    swatch: '#EDD5E2',
+    pageBg: '#FBF3F7',
+    cardBg: '#F6E6EE',
+    cardBorder: '#E7C9D9',
+    accentBg: '#8C5374',
+    accentText: '#FFFFFF',
+    softBg: '#F9EFF4',
+    softText: '#7A4363',
+  },
+  {
+    id: 'sage',
+    name: 'Salvia',
+    swatch: '#DCE5D8',
+    pageBg: '#F3F7F1',
+    cardBg: '#E6EFE3',
+    cardBorder: '#CEDEC8',
+    accentBg: '#4E6E49',
+    accentText: '#FFFFFF',
+    softBg: '#F0F5EE',
+    softText: '#43603E',
+  },
+  {
+    id: 'sky',
+    name: 'Cielo',
+    swatch: '#DCE4EC',
+    pageBg: '#F2F6FA',
+    cardBg: '#E4ECF4',
+    cardBorder: '#C9D8E6',
+    accentBg: '#466482',
+    accentText: '#FFFFFF',
+    softBg: '#EEF3F8',
+    softText: '#3B5672',
+  },
+  {
+    id: 'peach',
+    name: 'Melocotón',
+    swatch: '#F2DDD0',
+    pageBg: '#FCF5F0',
+    cardBg: '#F7E7DD',
+    cardBorder: '#E9CEC0',
+    accentBg: '#9C6245',
+    accentText: '#FFFFFF',
+    softBg: '#FAF0EA',
+    softText: '#855036',
+  },
+  {
+    id: 'lavender',
+    name: 'Lavanda',
+    swatch: '#E3DCF2',
+    pageBg: '#F6F3FC',
+    cardBg: '#ECE6F8',
+    cardBorder: '#D5C9EB',
+    accentBg: '#66548F',
+    accentText: '#FFFFFF',
+    softBg: '#F2EEFA',
+    softText: '#56457C',
+  },
+  {
+    id: 'butter',
+    name: 'Vainilla',
+    swatch: '#F6E6A8',
+    pageBg: '#FDF9EC',
+    cardBg: '#FAF0C8',
+    cardBorder: '#E9D793',
+    accentBg: '#8E7324',
+    accentText: '#FFFFFF',
+    softBg: '#FCF6DF',
+    softText: '#755E1A',
+  },
+];
+
+export function getProfileTheme(id) {
+  return PROFILE_THEMES.find((t) => t.id === id) || PROFILE_THEMES[0];
+}
+
 export const MEAL_SLOTS = [
   { id: 'desayuno', label: 'Desayuno', short: 'D', emoji: '🥐', optional: false },
   { id: 'comida', label: 'Comida', short: 'C', emoji: '🥗', optional: false },
@@ -183,8 +274,6 @@ export function computeEatProgressFromMeals(rawMeals = {}) {
     (meals.cena ? 1 : 0);
   const meriendaDone = meals.merienda;
 
-  // Merienda es opcional: sin merienda cuenta sobre 3 (3/3 = 100%);
-  // si se marca merienda cuenta sobre 4 (4/4 = 100%, y 2 principales + merienda = 3/4 = 75%).
   const total = meriendaDone ? 4 : 3;
   const count = meriendaDone ? coreCount + 1 : coreCount;
   const ratio = count / total;
@@ -209,7 +298,6 @@ export function getEatProgress(log) {
   if (eat.meals && typeof eat.meals === 'object') {
     return computeEatProgressFromMeals(eat.meals);
   }
-  // Compatibilidad con registros anteriores (solo boolean done)
   if (eat.done) {
     return computeEatProgressFromMeals({
       desayuno: true,

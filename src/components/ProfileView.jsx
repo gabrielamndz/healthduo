@@ -15,10 +15,13 @@ import {
   ChevronDown,
   ChevronUp,
   Footprints,
+  Palette,
 } from 'lucide-react';
 import {
   CORE_HABITS,
   DEFAULT_GOALS,
+  PROFILE_THEMES,
+  getProfileTheme,
   getHabitWeeklyTarget,
 } from '../utils/habits';
 import { subscribeDeviceToPush } from '../utils/push';
@@ -30,6 +33,7 @@ export default function ProfileView({
   shortcutToken = '',
   onLinkPartner,
   onSaveGoals,
+  onSaveProfileColor,
   onSavePushSubscription,
   onTestPush,
   onLogout,
@@ -39,6 +43,9 @@ export default function ProfileView({
   const [linkMsg, setLinkMsg] = useState({ type: '', text: '' });
   const [copied, setCopied] = useState(false);
   const [copiedShortcut, setCopiedShortcut] = useState(false);
+
+  const theme = getProfileTheme(myProfile?.profileColor);
+  const partnerTheme = getProfileTheme(partnerProfile?.profileColor);
 
   const hasPush = Boolean(myProfile?.pushSubscription?.endpoint);
   const partnerHasPush = Boolean(partnerProfile?.pushSubscription?.endpoint);
@@ -180,24 +187,89 @@ export default function ProfileView({
 
   return (
     <div className="space-y-4 pb-28">
-      {/* 1. Datos de cuenta */}
-      <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] flex items-center gap-4">
-        <div className="w-14 h-14 rounded-2xl bg-[#1F201D] text-white font-extrabold text-xl flex items-center justify-center shrink-0">
-          {(myProfile?.firstName?.[0] || 'H').toUpperCase()}
-          {(myProfile?.lastName?.[0] || 'D').toUpperCase()}
+      {/* 1. Datos de cuenta + Selector personal de color de perfil */}
+      <div
+        className="rounded-[28px] p-5 border space-y-4 transition-colors duration-300"
+        style={{
+          backgroundColor: theme.cardBg,
+          borderColor: theme.cardBorder,
+        }}
+      >
+        <div className="flex items-center gap-4">
+          <div
+            className="w-14 h-14 rounded-2xl font-extrabold text-xl flex items-center justify-center shrink-0 shadow-sm transition-colors duration-300"
+            style={{
+              backgroundColor: theme.accentBg,
+              color: theme.accentText,
+            }}
+          >
+            {(myProfile?.firstName?.[0] || 'H').toUpperCase()}
+            {(myProfile?.lastName?.[0] || 'D').toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-base font-extrabold text-[#1F201D] truncate">
+              {myProfile?.firstName} {myProfile?.lastName}
+            </h3>
+            <p className="text-xs text-[#6F6A61] truncate">{myProfile?.email}</p>
+          </div>
         </div>
-        <div className="min-w-0">
-          <h3 className="text-base font-extrabold text-[#1F201D] truncate">
-            {myProfile?.firstName} {myProfile?.lastName}
-          </h3>
-          <p className="text-xs text-[#7B756C] truncate">{myProfile?.email}</p>
+
+        {/* Selector de color de perfil */}
+        <div className="pt-3 border-t border-black/5">
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#6F6A61] flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5" style={{ color: theme.accentBg }} />
+              Color de mi perfil
+            </span>
+            <span
+              className="text-[11px] font-bold"
+              style={{ color: theme.softText }}
+            >
+              {theme.name}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            {PROFILE_THEMES.map((t) => {
+              const selected = theme.id === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onSaveProfileColor(t.id)}
+                  title={t.name}
+                  aria-label={`Color ${t.name}`}
+                  className={`w-9 h-9 rounded-full flex items-center justify-center border-2 transition-transform active:scale-95 ${
+                    selected ? 'scale-110 shadow-sm' : 'border-black/10'
+                  }`}
+                  style={{
+                    backgroundColor: t.swatch,
+                    borderColor: selected ? t.accentBg : undefined,
+                  }}
+                >
+                  {selected && (
+                    <Check
+                      className="w-4 h-4 stroke-[2.8]"
+                      style={{ color: t.accentBg }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* 2. Enlace de pareja */}
-      <div className="bg-[#EDD5E2]/55 rounded-[28px] p-5 border border-[#E5C5D6]">
+      <div
+        className="rounded-[28px] p-5 border transition-colors duration-300"
+        style={{
+          backgroundColor: theme.id === 'classic' ? '#EDD5E28C' : `${theme.swatch}99`,
+          borderColor: theme.cardBorder,
+        }}
+      >
         <div className="flex items-center gap-2 mb-3">
-          <Heart className="w-4 h-4 text-[#8C5374]" />
+          <Heart className="w-4 h-4" style={{ color: theme.accentBg }} />
           <h3 className="text-sm font-extrabold text-[#1F201D]">
             Mi pareja en HealthDuo
           </h3>
@@ -205,7 +277,13 @@ export default function ProfileView({
 
         {partnerProfile ? (
           <div className="bg-white/85 rounded-2xl p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#DCE5D8] flex items-center justify-center text-[#5B7A56]">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: partnerTheme.swatch,
+                color: partnerTheme.accentBg,
+              }}
+            >
               <UserCheck className="w-5 h-5" />
             </div>
             <div>
@@ -230,7 +308,11 @@ export default function ProfileView({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-xs font-semibold flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                  style={{
+                    backgroundColor: theme.accentBg,
+                    color: theme.accentText,
+                  }}
                 >
                   {copied ? (
                     <>
@@ -260,7 +342,11 @@ export default function ProfileView({
                 <button
                   type="submit"
                   disabled={linking}
-                  className="px-4 py-2.5 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+                  className="px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+                  style={{
+                    backgroundColor: theme.accentBg,
+                    color: theme.accentText,
+                  }}
                 >
                   <Link2 className="w-3.5 h-3.5" />
                   Enlazar
@@ -283,7 +369,8 @@ export default function ProfileView({
       {/* 3. Objetivos personales + Frecuencia semanal + Seguimiento menstrual */}
       <form
         onSubmit={handleGoalsSubmit}
-        className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4"
+        className="bg-white/90 rounded-[28px] p-5 border space-y-4"
+        style={{ borderColor: theme.cardBorder }}
       >
         <h3 className="text-sm font-extrabold text-[#1F201D]">
           Mis objetivos personales
@@ -301,7 +388,8 @@ export default function ProfileView({
               max="16"
               value={screenLimitHours}
               onChange={(e) => setScreenLimitHours(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
+              className="w-full px-3 py-2.5 rounded-2xl border text-sm font-bold"
+              style={{ backgroundColor: theme.softBg, borderColor: theme.cardBorder }}
             />
           </div>
           <div>
@@ -314,7 +402,8 @@ export default function ProfileView({
               min="1000"
               value={stepsGoal}
               onChange={(e) => setStepsGoal(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
+              className="w-full px-3 py-2.5 rounded-2xl border text-sm font-bold"
+              style={{ backgroundColor: theme.softBg, borderColor: theme.cardBorder }}
             />
           </div>
         </div>
@@ -328,7 +417,8 @@ export default function ProfileView({
               type="time"
               value={sleepBedtime}
               onChange={(e) => setSleepBedtime(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
+              className="w-full px-3 py-2.5 rounded-2xl border text-sm font-bold"
+              style={{ backgroundColor: theme.softBg, borderColor: theme.cardBorder }}
             />
           </div>
           <div>
@@ -342,13 +432,17 @@ export default function ProfileView({
               max="12"
               value={sleepHoursGoal}
               onChange={(e) => setSleepHoursGoal(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold"
+              className="w-full px-3 py-2.5 rounded-2xl border text-sm font-bold"
+              style={{ backgroundColor: theme.softBg, borderColor: theme.cardBorder }}
             />
           </div>
         </div>
 
         {/* Opción seguimiento semana de menstruación */}
-        <div className="bg-[#FAF7F2] rounded-2xl p-3.5 border border-[#EDE7DC] flex items-center justify-between">
+        <div
+          className="rounded-2xl p-3.5 border flex items-center justify-between"
+          style={{ backgroundColor: theme.softBg, borderColor: theme.cardBorder }}
+        >
           <div>
             <p className="text-xs font-bold text-[#1F201D]">
               Mostrar botón «Semana de regla 🌸»
@@ -360,9 +454,10 @@ export default function ProfileView({
           <button
             type="button"
             onClick={() => setShowPeriodTracker(!showPeriodTracker)}
-            className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 ${
-              showPeriodTracker ? 'bg-[#1F201D]' : 'bg-[#DDD6C9]'
-            }`}
+            className="w-12 h-7 rounded-full transition-colors p-1 shrink-0"
+            style={{
+              backgroundColor: showPeriodTracker ? theme.accentBg : '#DDD6C9',
+            }}
           >
             <span
               className={`block w-5 h-5 rounded-full bg-white transition-transform ${
@@ -375,7 +470,7 @@ export default function ProfileView({
         {/* Frecuencia semanal individual */}
         <div className="pt-3 border-t border-[#F0EAE0] space-y-2.5">
           <div className="flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-[#5B7A56]" />
+            <Calendar className="w-3.5 h-3.5" style={{ color: theme.accentBg }} />
             <h4 className="text-xs font-extrabold text-[#1F201D]">
               Mi frecuencia semanal (días / semana)
             </h4>
@@ -390,7 +485,11 @@ export default function ProfileView({
               return (
                 <div
                   key={h.id}
-                  className="flex items-center justify-between bg-[#FAF7F2] px-3 py-2 rounded-2xl border border-[#EDE7DC]"
+                  className="flex items-center justify-between px-3 py-2 rounded-2xl border"
+                  style={{
+                    backgroundColor: theme.softBg,
+                    borderColor: theme.cardBorder,
+                  }}
                 >
                   <span className="text-xs font-bold text-[#1F201D] truncate pr-2">
                     {h.title}
@@ -405,9 +504,17 @@ export default function ProfileView({
                         }
                         className={`w-6 h-6 rounded-lg text-[10px] font-extrabold transition-colors ${
                           val === n
-                            ? 'bg-[#1F201D] text-white'
+                            ? ''
                             : 'bg-white text-[#7B756C] border border-[#E6DFD3]'
                         }`}
+                        style={
+                          val === n
+                            ? {
+                                backgroundColor: theme.accentBg,
+                                color: theme.accentText,
+                              }
+                            : undefined
+                        }
                       >
                         {n}
                       </button>
@@ -421,7 +528,11 @@ export default function ProfileView({
 
         <button
           type="submit"
-          className="w-full py-3 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-2"
+          className="w-full py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+          style={{
+            backgroundColor: theme.accentBg,
+            color: theme.accentText,
+          }}
         >
           <Save className="w-4 h-4" />
           {savedToast ? '¡Objetivos guardados! ✓' : 'Guardar mis objetivos'}
@@ -429,9 +540,12 @@ export default function ProfileView({
       </form>
 
       {/* 4. Token personal para Atajo automático de Apple Salud (23:55) */}
-      <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-2.5">
+      <div
+        className="bg-white/90 rounded-[28px] p-5 border space-y-2.5"
+        style={{ borderColor: theme.cardBorder }}
+      >
         <div className="flex items-center gap-2">
-          <Footprints className="w-4 h-4 text-[#4F6E8E]" />
+          <Footprints className="w-4 h-4" style={{ color: theme.accentBg }} />
           <h3 className="text-sm font-extrabold text-[#1F201D]">
             Automatización pasos Apple Salud (23:55)
           </h3>
@@ -439,14 +553,21 @@ export default function ProfileView({
         <p className="text-[11px] text-[#6F6A61] leading-relaxed">
           Copia esta URL con tu token personal y úsala en Atajos con la acción <strong>Obtener contenido de URL</strong> para mandar tus pasos en segundo plano sin abrir la app:
         </p>
-        <div className="flex items-center gap-2 bg-[#FAF7F2] p-2.5 rounded-2xl border border-[#E6DFD3]">
+        <div
+          className="flex items-center gap-2 p-2.5 rounded-2xl border"
+          style={{ backgroundColor: theme.softBg, borderColor: theme.cardBorder }}
+        >
           <code className="text-[10px] flex-1 truncate font-mono text-[#1F201D]">
             {shortcutApiUrl}
           </code>
           <button
             type="button"
             onClick={handleCopyShortcut}
-            className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
+            className="px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 shrink-0"
+            style={{
+              backgroundColor: theme.accentBg,
+              color: theme.accentText,
+            }}
           >
             <Copy className="w-3 h-3" />
             {copiedShortcut ? 'Copiada' : 'Copiar URL'}
@@ -455,7 +576,13 @@ export default function ProfileView({
       </div>
 
       {/* 5. Notificaciones Push (al final y plegable una vez configuradas) */}
-      <div className="bg-[#DCE4EC]/55 rounded-[28px] border border-[#CBD8E4] overflow-hidden">
+      <div
+        className="rounded-[28px] border overflow-hidden transition-colors"
+        style={{
+          backgroundColor: theme.id === 'classic' ? '#DCE4EC8C' : theme.cardBg,
+          borderColor: theme.id === 'classic' ? '#CBD8E4' : theme.cardBorder,
+        }}
+      >
         <button
           type="button"
           onClick={() => setShowPushSettings((prev) => !prev)}
@@ -463,9 +590,9 @@ export default function ProfileView({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             {hasPush ? (
-              <BellRing className="w-4 h-4 text-[#4F6E8E] shrink-0" />
+              <BellRing className="w-4 h-4 shrink-0" style={{ color: theme.accentBg }} />
             ) : (
-              <Bell className="w-4 h-4 text-[#4F6E8E] shrink-0" />
+              <Bell className="w-4 h-4 shrink-0" style={{ color: theme.accentBg }} />
             )}
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-[#1F201D]">
@@ -489,21 +616,21 @@ export default function ProfileView({
               {hasPush ? 'Activas' : 'Desactivadas'}
             </span>
             {showPushSettings ? (
-              <ChevronUp className="w-4 h-4 text-[#4F6E8E]" />
+              <ChevronUp className="w-4 h-4" style={{ color: theme.accentBg }} />
             ) : (
-              <ChevronDown className="w-4 h-4 text-[#4F6E8E]" />
+              <ChevronDown className="w-4 h-4" style={{ color: theme.accentBg }} />
             )}
           </div>
         </button>
 
         {showPushSettings && (
-          <div className="px-5 pb-5 space-y-3 border-t border-[#CBD8E4]/60 pt-3">
+          <div className="px-5 pb-5 space-y-3 border-t border-black/5 pt-3">
             <p className="text-xs text-[#4C5C6E] leading-relaxed">
               Recibe un aviso en la pantalla bloqueada cada vez que tu pareja complete un hábito, confiese un capricho, ponga una multa o te envíe ánimos.
             </p>
 
             {partnerProfile && (
-              <p className="text-[11px] font-semibold text-[#4F6E8E]">
+              <p className="text-[11px] font-semibold" style={{ color: theme.softText }}>
                 Estado de {partnerProfile.firstName}:{' '}
                 {partnerHasPush
                   ? 'notificaciones activadas ✓'
@@ -516,7 +643,11 @@ export default function ProfileView({
                 type="button"
                 onClick={handleEnablePush}
                 disabled={pushLoading}
-                className="flex-1 py-3 px-4 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60"
+                className="flex-1 py-3 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60"
+                style={{
+                  backgroundColor: theme.accentBg,
+                  color: theme.accentText,
+                }}
               >
                 {pushLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -535,7 +666,8 @@ export default function ProfileView({
                   type="button"
                   onClick={handleTestPush}
                   disabled={testLoading}
-                  className="py-3 px-4 rounded-2xl bg-white text-[#1F201D] border border-[#CBD8E4] text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="py-3 px-4 rounded-2xl bg-white text-[#1F201D] border text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  style={{ borderColor: theme.cardBorder }}
                 >
                   {testLoading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />

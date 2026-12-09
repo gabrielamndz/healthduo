@@ -35,7 +35,8 @@ import {
   Camera,
   Zap,
   RotateCcw,
-  FileText,
+  BookOpen,
+  Pencil,
 } from 'lucide-react';
 import { auth, db } from './firebase';
 import {
@@ -53,6 +54,7 @@ import {
   CORE_HABITS,
   MEAL_SLOTS,
   DEFAULT_GOALS,
+  getProfileTheme,
   getEatProgress,
   isHabitDone,
   calculateDayScore,
@@ -117,6 +119,7 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [editingYesterday, setEditingYesterday] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
+  const [editingNote, setEditingNote] = useState(false);
   const [wrappedShownForWeek, setWrappedShownForWeek] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
@@ -465,6 +468,7 @@ export default function App() {
 
   useEffect(() => {
     setNoteDraft(activeLog.note || '');
+    setEditingNote(false);
   }, [activeDayKey, activeLog.note]);
 
   const weeklyBetAcceptedBy = useMemo(() => {
@@ -673,6 +677,7 @@ export default function App() {
 
   const myGoals = myProfile?.goals || DEFAULT_GOALS;
   const partnerGoals = partnerProfile?.goals || DEFAULT_GOALS;
+  const myProfileTheme = getProfileTheme(myProfile?.profileColor);
 
   const myActiveFineSteps = useMemo(
     () => getFineStepsForUserOnDate(fines, user?.uid, activeDayKey),
@@ -913,7 +918,24 @@ export default function App() {
       },
       { merge: true }
     );
+    setEditingNote(false);
     showToast(clean ? 'Nota del día guardada 📝' : 'Nota borrada');
+  };
+
+  const handleDeleteDayNote = async () => {
+    if (!user) return;
+    setNoteDraft('');
+    await setDoc(
+      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
+      {
+        date: activeDayKey,
+        note: '',
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    setEditingNote(false);
+    showToast('Nota borrada');
   };
 
   const handleLaunchFlashChallenge = async (title) => {
@@ -1255,6 +1277,13 @@ export default function App() {
     showToast('Objetivos actualizados ✓');
   };
 
+  const handleSaveProfileColor = async (themeId) => {
+    if (!user) return;
+    await updateDoc(doc(db, 'users', user.uid), { profileColor: themeId });
+    const chosen = getProfileTheme(themeId);
+    showToast(`Color de perfil: ${chosen.name}`);
+  };
+
   const handleSavePushSubscription = async (subscription) => {
     if (!user) return;
     await updateDoc(doc(db, 'users', user.uid), {
@@ -1348,6 +1377,7 @@ export default function App() {
 
   const myEatProg = getEatProgress(activeLog);
   const partnerEatProg = getEatProgress(partnerActiveLog);
+  const savedNote = activeLog.note || '';
 
   const getCoreStatusText = (id) => {
     if (id === 'eat') {
@@ -1383,7 +1413,12 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] text-[#1F201D]">
+    <div
+      className="min-h-screen text-[#1F201D] transition-colors duration-300"
+      style={{
+        backgroundColor: tab === 'profile' ? myProfileTheme.pageBg : '#FAF7F2',
+      }}
+    >
       <div className="max-w-md mx-auto px-4 safe-top">
         {toast && (
           <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#1F201D] text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap">
@@ -1676,7 +1711,6 @@ export default function App() {
                           {getCoreStatusText(habit.id)}
                         </p>
 
-                        {/* 4 mini-ticks (D · C · M opcional · C) */}
                         {habit.id === 'eat' && (
                           <div className="flex items-center gap-1 mt-1.5">
                             {MEAL_SLOTS.map((m) => (
@@ -1824,28 +1858,97 @@ export default function App() {
               </div>
             </div>
 
-            <form
-              onSubmit={handleSaveDayNote}
-              className="bg-white/90 rounded-2xl p-2.5 border border-[#EDE7DC] flex items-center gap-2"
-            >
-              <FileText className="w-4 h-4 text-[#8C877E] ml-1.5 shrink-0" />
-              <input
-                type="text"
-                maxLength={100}
-                value={noteDraft}
-                onChange={(e) => setNoteDraft(e.target.value)}
-                placeholder={`Micro-nota de ${activeDayLabel} (ej. Reventada pero cumplí)...`}
-                className="flex-1 bg-transparent text-xs font-medium text-[#1F201D] placeholder:text-[#A39D93] focus:outline-none"
-              />
-              {noteDraft !== (activeLog.note || '') && (
+            {/* 6. Nuevo recuadro de Nota del día (estilo diario cálido) */}
+            <div className="bg-[#F4ECE1]/85 rounded-[26px] p-4 border border-[#E6DAC9] shadow-[0_4px_18px_rgba(31,32,29,0.03)]">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-white/80 flex items-center justify-center text-[#8A6F4E]">
+                    <BookOpen className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-extrabold text-[#1F201D] leading-tight">
+                      Nota de {activeDayLabel}
+                    </h3>
+                    <p className="text-[10px] font-medium text-[#7B756C]">
+                      Se guarda en tu mapa mensual
+                    </p>
+                  </div>
+                </div>
+
+                {!editingNote && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingNote(true)}
+                    className="px-2.5 py-1 rounded-full bg-white/85 border border-[#E4D7C5] text-[11px] font-bold text-[#1F201D] flex items-center gap-1 active:scale-95 transition-transform"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    {savedNote ? 'Editar' : 'Escribir'}
+                  </button>
+                )}
+              </div>
+
+              {editingNote ? (
+                <form onSubmit={handleSaveDayNote} className="space-y-2.5 mt-2">
+                  <textarea
+                    rows={2}
+                    maxLength={140}
+                    autoFocus
+                    value={noteDraft}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                    placeholder={`¿Cómo fue ${activeDayLabel}? (ej. Reventada pero cumplí)`}
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-white/95 border border-[#DFD2BF] text-xs font-medium text-[#1F201D] placeholder:text-[#A39D93] focus:outline-none focus:border-[#1F201D] resize-none leading-relaxed"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-[#8C877E] pl-1">
+                      {noteDraft.length}/140
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {savedNote && (
+                        <button
+                          type="button"
+                          onClick={handleDeleteDayNote}
+                          className="px-3 py-1.5 rounded-xl bg-white/80 text-[#9E2A2B] text-[11px] font-bold"
+                        >
+                          Borrar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNoteDraft(savedNote);
+                          setEditingNote(false);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-white/80 text-[#6F6A61] text-[11px] font-bold"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-bold"
+                      >
+                        Guardar
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : savedNote ? (
                 <button
-                  type="submit"
-                  className="px-3 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-bold shrink-0"
+                  type="button"
+                  onClick={() => setEditingNote(true)}
+                  className="w-full text-left bg-white/75 rounded-2xl px-3.5 py-2.5 text-xs font-medium text-[#3E3B35] leading-relaxed italic"
                 >
-                  Guardar
+                  «{savedNote}»
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditingNote(true)}
+                  className="w-full text-left bg-white/55 border border-dashed border-[#D8CBB8] rounded-2xl px-3.5 py-2.5 text-xs text-[#8C877E]"
+                >
+                  Añade un apunte rápido sobre {activeDayLabel}...
                 </button>
               )}
-            </form>
+            </div>
           </main>
         )}
 
@@ -1892,6 +1995,7 @@ export default function App() {
             shortcutToken={myProfile?.shortcutToken || ''}
             onLinkPartner={handleLinkPartner}
             onSaveGoals={handleSaveGoals}
+            onSaveProfileColor={handleSaveProfileColor}
             onSavePushSubscription={handleSavePushSubscription}
             onTestPush={handleTestPush}
             onLogout={() => signOut(auth)}
