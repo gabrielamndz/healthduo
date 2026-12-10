@@ -9,6 +9,8 @@ import {
   ChevronDown,
   ChevronUp,
   Sprout,
+  Hourglass,
+  Trash2,
 } from 'lucide-react';
 import { FEED_REACTIONS } from '../utils/habits';
 import {
@@ -89,8 +91,10 @@ export default function FeedView({
   allSlips = [],
   proofs = [],
   myUid,
+  partnerName = 'tu pareja',
   onToggleReaction,
   onResolveSlip,
+  onCancelOwnSlip,
   onOpenRepair,
   onOpenPhoto,
 }) {
@@ -100,24 +104,39 @@ export default function FeedView({
       ? allSlips
       : notifications.filter((n) => n.type === 'slip');
 
-  const pendingJudgments = slipsSource.filter(
-    (n) => n.senderUid !== myUid && !n.resolution
+  const allPendingJudgments = slipsSource.filter((n) => !n.resolution);
+  const incomingPending = allPendingJudgments.filter(
+    (n) => n.senderUid !== myUid
+  );
+  const outgoingPending = allPendingJudgments.filter(
+    (n) => n.senderUid === myUid
   );
   const resolvedJudgments = slipsSource.filter((n) => Boolean(n.resolution));
 
   const [showJudgments, setShowJudgments] = useState(
-    () => pendingJudgments.length > 0
+    () => allPendingJudgments.length > 0
   );
 
   useEffect(() => {
-    if (pendingJudgments.length > 0) {
+    if (allPendingJudgments.length > 0) {
       setShowJudgments(true);
     }
-  }, [pendingJudgments.length]);
+  }, [allPendingJudgments.length]);
 
   const proofById = {};
   for (const p of proofs) {
     proofById[p.id] = p;
+  }
+
+  let judgmentsSubtitle = 'Sin juicios pendientes · pulsa para ver historial';
+  if (incomingPending.length > 0 && outgoingPending.length > 0) {
+    judgmentsSubtitle = `${incomingPending.length} por juzgar · ${outgoingPending.length} esperando veredicto`;
+  } else if (incomingPending.length > 0) {
+    judgmentsSubtitle = `${incomingPending.length} pendiente${
+      incomingPending.length > 1 ? 's' : ''
+    } de juzgar`;
+  } else if (outgoingPending.length > 0) {
+    judgmentsSubtitle = `${outgoingPending.length} esperando veredicto de ${partnerName}`;
   }
 
   return (
@@ -172,8 +191,10 @@ export default function FeedView({
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                pendingJudgments.length > 0
+                incomingPending.length > 0
                   ? 'bg-[#FCE8E6] text-[#9E2A2B]'
+                  : outgoingPending.length > 0
+                  ? 'bg-[#F6E6A8]/80 text-[#7A6017]'
                   : 'bg-[#F2DDD0]/75 text-[#9C6245]'
               }`}
             >
@@ -186,20 +207,18 @@ export default function FeedView({
                 </h3>
                 <span
                   className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                    pendingJudgments.length > 0
+                    incomingPending.length > 0
                       ? 'bg-[#9E2A2B] text-white'
+                      : outgoingPending.length > 0
+                      ? 'bg-[#1F201D] text-white'
                       : 'bg-[#EFEAE0] text-[#7B756C]'
                   }`}
                 >
-                  {pendingJudgments.length}
+                  {allPendingJudgments.length}
                 </span>
               </div>
               <p className="text-[11px] text-[#8C877E] mt-0.5 truncate">
-                {pendingJudgments.length > 0
-                  ? `${pendingJudgments.length} pendiente${
-                      pendingJudgments.length > 1 ? 's' : ''
-                    } de juzgar`
-                  : 'Sin juicios pendientes · pulsa para ver historial'}
+                {judgmentsSubtitle}
               </p>
             </div>
           </div>
@@ -215,17 +234,61 @@ export default function FeedView({
 
         {showJudgments && (
           <div className="px-5 pb-5 space-y-3 border-t border-[#F0EAE0] pt-3.5">
-            {pendingJudgments.length === 0 && resolvedJudgments.length === 0 ? (
+            {allPendingJudgments.length === 0 &&
+            resolvedJudgments.length === 0 ? (
               <p className="text-xs text-[#7B756C] bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl p-3.5 leading-relaxed">
                 No hay pecados pendientes ni juicios recientes. Cuando uno de los dos confiese un capricho, aparecerá aquí para que no se te escape.
               </p>
             ) : (
               <>
-                {pendingJudgments.map((n) => {
+                {allPendingJudgments.map((n) => {
+                  const isMine = n.senderUid === myUid;
                   const dateLabel =
                     n.dateKey && n.dateKey !== todayKey
                       ? formatShortDate(n.dateKey)
                       : 'hoy';
+
+                  if (isMine) {
+                    return (
+                      <div
+                        key={n.id}
+                        className="rounded-2xl p-3.5 bg-[#F6E6A8]/45 border border-[#E7D382] space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-xs text-[#1F201D] leading-snug">
+                            <strong className="font-extrabold">Tú</strong>{' '}
+                            {n.slipText
+                              ? `confesaste: "${n.slipText}" 🍪`
+                              : n.message}
+                          </p>
+                          <span className="text-[10px] font-semibold text-[#7A6017] shrink-0 capitalize">
+                            {dateLabel}
+                            {n.slipTime ? ` · ${n.slipTime}` : ''}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[10px] font-bold px-2.5 py-1 rounded-xl bg-white/85 text-[#7A6017] inline-flex items-center gap-1">
+                            <Hourglass className="w-3 h-3" />
+                            Pendiente de que {partnerName} juzgue
+                          </span>
+
+                          {onCancelOwnSlip && (
+                            <button
+                              type="button"
+                              onClick={() => onCancelOwnSlip(n)}
+                              className="text-[10px] font-bold px-2.5 py-1 rounded-xl bg-white/75 text-[#8C877E] hover:text-[#9E2A2B] inline-flex items-center gap-1"
+                              title="Retirar confesión"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Retirar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+
                   return (
                     <div
                       key={n.id}
@@ -381,6 +444,13 @@ export default function FeedView({
                     onResolveSlip={onResolveSlip}
                     onOpenRepair={onOpenRepair}
                   />
+                )}
+
+                {isSlip && isMine && !n.resolution && (
+                  <div className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-white/80 text-[#7A6017] inline-flex items-center gap-1.5">
+                    <Hourglass className="w-3.5 h-3.5" />
+                    Pendiente de que {partnerName} juzgue
+                  </div>
                 )}
 
                 {n.resolution && (

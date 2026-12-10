@@ -1490,6 +1490,40 @@ export default function App() {
     );
   };
 
+  const handleCancelOwnSlip = async (notif) => {
+    if (!couple?.id || !user || notif.senderUid !== user.uid || notif.resolution) {
+      return;
+    }
+    await deleteDoc(doc(db, 'couples', couple.id, 'notifications', notif.id)).catch(
+      () => {}
+    );
+    const targetDate = notif.dateKey || activeDayKey;
+    const logForDate = myLogs[targetDate];
+    if (logForDate?.eat?.slips?.length) {
+      const idx = logForDate.eat.slips.findIndex(
+        (s) =>
+          s.text === notif.slipText &&
+          (!notif.slipTime || s.time === notif.slipTime)
+      );
+      if (idx >= 0) {
+        const nextSlips = logForDate.eat.slips.filter((_, i) => i !== idx);
+        await setDoc(
+          doc(db, 'users', user.uid, 'dailyLogs', targetDate),
+          {
+            date: targetDate,
+            eat: {
+              ...logForDate.eat,
+              slips: nextSlips,
+            },
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
+    showToast('Confesión retirada');
+  };
+
   const handleOpenRepairModal = (notif) => {
     setRepairTargetNotif(notif);
     setActiveModal('repair');
@@ -2417,8 +2451,10 @@ export default function App() {
             allSlips={allSlips}
             proofs={proofs}
             myUid={user.uid}
+            partnerName={partnerProfile?.firstName || 'tu pareja'}
             onToggleReaction={handleToggleReaction}
             onResolveSlip={handleResolveSlip}
+            onCancelOwnSlip={handleCancelOwnSlip}
             onOpenRepair={handleOpenRepairModal}
             onOpenPhoto={setViewerProof}
           />

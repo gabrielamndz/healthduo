@@ -212,9 +212,11 @@ export default function WeeklyView({
     () =>
       resolveCoupleChartColors(
         myProfile?.chartColor,
-        partnerProfile?.chartColor
+        partnerProfile?.chartColor,
+        myUid,
+        partnerUid
       ),
-    [myProfile?.chartColor, partnerProfile?.chartColor]
+    [myProfile?.chartColor, partnerProfile?.chartColor, myUid, partnerUid]
   );
 
   useEffect(() => {

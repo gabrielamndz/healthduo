@@ -67,32 +67,36 @@ export function getPlayerColor(id) {
   return PLAYER_COLORS.find((c) => c.id === id) || null;
 }
 
-export function resolveCoupleChartColors(myColorId, partnerColorId) {
-  const defaultMe = PLAYER_COLORS[0];
-  const defaultPartner = PLAYER_COLORS[1];
+export function resolveCoupleChartColors(
+  myColorId,
+  partnerColorId,
+  myUid = '',
+  partnerUid = ''
+) {
+  const defaultFirst = PLAYER_COLORS[0];
+  const defaultSecond = PLAYER_COLORS[1];
 
   let me = getPlayerColor(myColorId);
   let partner = getPlayerColor(partnerColorId);
 
   if (!me && !partner) {
-    return { myChartColor: defaultMe, partnerChartColor: defaultPartner };
+    if (myUid && partnerUid && myUid > partnerUid) {
+      return { myChartColor: defaultSecond, partnerChartColor: defaultFirst };
+    }
+    return { myChartColor: defaultFirst, partnerChartColor: defaultSecond };
   }
   if (me && !partner) {
-    partner =
-      me.id === defaultPartner.id
-        ? PLAYER_COLORS.find((c) => c.id !== me.id) || defaultMe
-        : defaultPartner;
+    partner = me.id === defaultFirst.id ? defaultSecond : defaultFirst;
     return { myChartColor: me, partnerChartColor: partner };
   }
   if (!me && partner) {
-    me =
-      partner.id === defaultMe.id
-        ? PLAYER_COLORS.find((c) => c.id !== partner.id) || defaultPartner
-        : defaultMe;
+    me = partner.id === defaultFirst.id ? defaultSecond : defaultFirst;
     return { myChartColor: me, partnerChartColor: partner };
   }
   if (me.id === partner.id) {
-    partner = PLAYER_COLORS.find((c) => c.id !== me.id) || defaultPartner;
+    partner =
+      PLAYER_COLORS.find((c) => c.id !== me.id) ||
+      (me.id === defaultFirst.id ? defaultSecond : defaultFirst);
   }
   return { myChartColor: me, partnerChartColor: partner };
 }
