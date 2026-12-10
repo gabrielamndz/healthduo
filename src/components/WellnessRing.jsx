@@ -1,5 +1,5 @@
 import React from 'react';
-import { Coffee, Sparkles, Maximize2 } from 'lucide-react';
+import { Coffee, Sparkles, Maximize2, PauseCircle } from 'lucide-react';
 import {
   CORE_HABITS,
   getHabitCompletionRatio,
@@ -13,6 +13,8 @@ export default function WellnessRing({
   completed,
   total,
   isRestDay,
+  activePause = null,
+  recoveryMode = false,
   bonusPoints = 0,
   dayLabel = 'hoy',
   todayLog,
@@ -22,6 +24,7 @@ export default function WellnessRing({
   partnerName,
   partnerScore,
   partnerIsRestDay,
+  partnerPause = null,
   partnerMood,
   partnerPeriod,
   weeklyBet = '',
@@ -39,6 +42,7 @@ export default function WellnessRing({
   const segLen = circumference / segments.length - gap;
   const eatProg = getEatProgress(todayLog);
   const displayPartnerName = partnerProfile?.firstName || partnerName;
+  const isPaused = Boolean(activePause);
 
   return (
     <div className="bg-white/85 backdrop-blur-sm rounded-[30px] p-5 border border-[#EDE7DC] shadow-[0_6px_28px_rgba(31,32,29,0.04)] flex flex-col items-center">
@@ -46,20 +50,31 @@ export default function WellnessRing({
       <div className="w-full flex items-start justify-between gap-2 mb-2">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E]">
-            {isRestDay ? 'Comodín activado' : `Puntuación de ${dayLabel}`}
+            {isPaused
+              ? 'Modo pausa activo'
+              : isRestDay
+              ? 'Comodín activado'
+              : `Puntuación de ${dayLabel}`}
           </p>
           <p className="text-sm font-semibold text-[#1F201D]">
-            {isRestDay
+            {isPaused
+              ? `${activePause.emoji || '⏸️'} ${activePause.reason} · Media protegida`
+              : isRestDay
               ? 'Día libre protegido 🏖️'
               : `${completed} de ${total} hábitos completados`}
           </p>
-          {bonusPoints > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+            {recoveryMode && !isPaused && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EDD5E2]/80 text-[#7A395D]">
+                🌿 Modo suave
+              </span>
+            )}
+            {bonusPoints > 0 && !isPaused && (
               <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DCE5D8] text-[#3D6A37]">
                 <Sparkles className="w-3 h-3" />+{bonusPoints.toFixed(1)} bonus
               </span>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {displayPartnerName && (
@@ -86,7 +101,11 @@ export default function WellnessRing({
               <Maximize2 className="w-2.5 h-2.5 text-[#8C877E]" />
             </div>
             <p className="text-sm font-extrabold text-[#1F201D] mt-0.5">
-              {partnerIsRestDay ? (
+              {partnerPause ? (
+                <span className="text-xs font-bold text-[#4F6E8E]">
+                  En pausa ⏸️
+                </span>
+              ) : partnerIsRestDay ? (
                 <span className="text-xs font-bold text-[#8E7324]">Día libre 🏖️</span>
               ) : (
                 <>
@@ -108,14 +127,15 @@ export default function WellnessRing({
       <div className="relative flex items-center justify-center my-1">
         <svg width={size} height={size} className="-rotate-90">
           {segments.map((seg, index) => {
-            const ratio = isRestDay
-              ? 1
-              : getHabitCompletionRatio(
-                  seg.id,
-                  todayLog,
-                  goals,
-                  seg.id === 'steps' ? todayFineSteps : 0
-                );
+            const ratio =
+              isPaused || isRestDay
+                ? 1
+                : getHabitCompletionRatio(
+                    seg.id,
+                    todayLog,
+                    goals,
+                    seg.id === 'steps' ? todayFineSteps : 0
+                  );
             const offset = -(index * (circumference / segments.length));
             const fillLen = segLen * ratio;
             return (
@@ -137,7 +157,13 @@ export default function WellnessRing({
                     cy={size / 2}
                     r={radius}
                     fill="none"
-                    stroke={isRestDay ? '#EAD07A' : seg.ringColor}
+                    stroke={
+                      isPaused
+                        ? '#9BB8D3'
+                        : isRestDay
+                        ? '#EAD07A'
+                        : seg.ringColor
+                    }
                     strokeWidth={strokeWidth}
                     strokeLinecap="round"
                     strokeDasharray={`${fillLen} ${circumference - fillLen}`}
@@ -151,7 +177,17 @@ export default function WellnessRing({
         </svg>
 
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          {isRestDay ? (
+          {isPaused ? (
+            <>
+              <PauseCircle className="w-8 h-8 text-[#4F6E8E] mb-1" />
+              <span className="text-base font-extrabold text-[#1F201D]">
+                En pausa
+              </span>
+              <span className="text-[11px] font-medium text-[#8C877E]">
+                Sin penalizar
+              </span>
+            </>
+          ) : isRestDay ? (
             <>
               <Coffee className="w-8 h-8 text-[#8E7324] mb-1" />
               <span className="text-base font-extrabold text-[#1F201D]">

@@ -20,16 +20,24 @@ import {
   Zap,
   Trophy,
   Lock,
+  Sprout,
+  PauseCircle,
+  HeartHandshake,
+  Play,
 } from 'lucide-react';
 import {
   MEAL_SLOTS,
   SPORTS_LIST,
+  RECOVERY_SPORTS_LIST,
   SLIP_PRESETS,
+  REPAIR_HABIT_PRESETS,
+  PAUSE_REASONS,
   CUSTOM_COLORS,
   DEFAULT_CHEER_MESSAGES,
   FLASH_CHALLENGE_PRESETS,
   CORE_HABITS,
   getEatProgress,
+  getEffectiveStepsGoal,
   getHabitCompletionRatio,
   isHabitDone,
   computeEatProgressFromMeals,
@@ -37,7 +45,13 @@ import {
 } from '../utils/habits';
 import UserAvatar from './UserAvatar';
 import { compressImageToDataUrl } from '../utils/images';
-import { formatHoursRemaining } from '../utils/dates';
+import {
+  formatHoursRemaining,
+  formatShortDate,
+  parseDateKey,
+  formatDateKey,
+  getTodayKey,
+} from '../utils/dates';
 
 function ModalShell({ title, subtitle, bg, onClose, children }) {
   return (
@@ -425,15 +439,33 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
 }
 
 export function SportModal({ log, onSave, onClose }) {
-  const sport = log?.sport || { done: false, type: 'Gym', minutes: 45 };
-  const [selected, setSelected] = useState(sport.type || 'Gym');
-  const [minutes, setMinutes] = useState(sport.minutes || 45);
+  const isRecovery = Boolean(log?.recoveryMode);
+  const sport = log?.sport || {
+    done: false,
+    type: isRecovery ? 'Paseo suave' : 'Gym',
+    minutes: isRecovery ? 20 : 45,
+  };
+  const [selected, setSelected] = useState(
+    sport.type || (isRecovery ? 'Paseo suave' : 'Gym')
+  );
+  const [minutes, setMinutes] = useState(
+    sport.minutes || (isRecovery ? 20 : 45)
+  );
   const [photoData, setPhotoData] = useState(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
+  const orderedSports = isRecovery
+    ? [
+        ...RECOVERY_SPORTS_LIST,
+        ...SPORTS_LIST.filter((s) => !RECOVERY_SPORTS_LIST.includes(s)),
+      ]
+    : SPORTS_LIST;
+
+  const durationOptions = isRecovery ? [15, 20, 30, 45, 60] : [20, 30, 45, 60, 90];
+
   const handleSave = () => {
     onSave(
-      { done: true, type: selected, minutes: Number(minutes) || 30 },
+      { done: true, type: selected, minutes: Number(minutes) || 20 },
       photoData
         ? `ha hecho deporte: ${selected} (${minutes} min) con prueba 📸💪`
         : `ha hecho deporte: ${selected} (${minutes} min) 💪`,
@@ -450,30 +482,45 @@ export function SportModal({ log, onSave, onClose }) {
   return (
     <ModalShell
       title="Hacer deporte"
-      subtitle="Da igual el deporte, lo importante es moverse"
+      subtitle={
+        isRecovery
+          ? '🌿 Modo recuperación: paseo suave o estiramientos cuentan'
+          : 'Da igual el deporte, lo importante es moverse'
+      }
       bg="#EFE5D8"
       onClose={onClose}
     >
+      {isRecovery && (
+        <div className="mb-3.5 bg-[#EDD5E2]/65 border border-[#DFC0D1] rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#5E354B]">
+          🌿 <strong>Modo suave activo:</strong> un paseo tranquilo, estiramientos o yoga suave cuentan al 100% sin exigirte de más.
+        </div>
+      )}
+
       <p className="text-xs font-bold text-[#6F6A61] mb-2">Elige actividad</p>
       <div className="flex flex-wrap gap-2 mb-4">
-        {SPORTS_LIST.map((item) => (
-          <button
-            key={item}
-            onClick={() => setSelected(item)}
-            className={`px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all ${
-              selected === item
-                ? 'bg-[#1F201D] text-white'
-                : 'bg-white border border-[#E6DFD3] text-[#1F201D]'
-            }`}
-          >
-            {item}
-          </button>
-        ))}
+        {orderedSports.map((item) => {
+          const isGentle = isRecovery && RECOVERY_SPORTS_LIST.includes(item);
+          return (
+            <button
+              key={item}
+              onClick={() => setSelected(item)}
+              className={`px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all ${
+                selected === item
+                  ? 'bg-[#1F201D] text-white'
+                  : isGentle
+                  ? 'bg-[#DCE5D8]/75 border border-[#B8CEB2] text-[#1F201D]'
+                  : 'bg-white border border-[#E6DFD3] text-[#1F201D]'
+              }`}
+            >
+              {isGentle ? `🌿 ${item}` : item}
+            </button>
+          );
+        })}
       </div>
 
       <p className="text-xs font-bold text-[#6F6A61] mb-2">Duración (minutos)</p>
       <div className="flex gap-2 mb-4">
-        {[20, 30, 45, 60, 90].map((m) => (
+        {durationOptions.map((m) => (
           <button
             key={m}
             onClick={() => setMinutes(m)}
@@ -526,8 +573,12 @@ export function StepsModal({
   onSave,
   onClose,
 }) {
-  const baseGoal = goals?.stepsGoal || 10000;
-  const totalGoal = baseGoal + fineSteps;
+  const isRecovery = Boolean(log?.recoveryMode);
+  const rawBaseGoal = goals?.stepsGoal || 10000;
+  const effectiveBaseGoal = isRecovery
+    ? Math.round(rawBaseGoal * 0.75)
+    : rawBaseGoal;
+  const totalGoal = getEffectiveStepsGoal(goals, log, fineSteps);
   const current = log?.steps?.count || 0;
   const [val, setVal] = useState(String(current));
   const [showGuide, setShowGuide] = useState(false);
@@ -561,13 +612,23 @@ export function StepsModal({
     <ModalShell
       title={`${totalGoal.toLocaleString('es-ES')} pasos diarios`}
       subtitle={
-        fineSteps > 0
-          ? `Base ${baseGoal.toLocaleString('es-ES')} + ${fineSteps.toLocaleString('es-ES')} por multa 🚩`
+        isRecovery
+          ? `🌿 Modo recuperación (-25% sobre ${rawBaseGoal.toLocaleString('es-ES')})${
+              fineSteps > 0 ? ` + ${fineSteps.toLocaleString('es-ES')} multa` : ''
+            }`
+          : fineSteps > 0
+          ? `Base ${effectiveBaseGoal.toLocaleString('es-ES')} + ${fineSteps.toLocaleString('es-ES')} por multa 🚩`
           : 'Registra tus pasos o automatízalo con Apple Salud'
       }
       bg="#DCE4EC"
       onClose={onClose}
     >
+      {isRecovery && (
+        <div className="mb-3 bg-[#EDD5E2]/65 border border-[#DFC0D1] rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#5E354B]">
+          🌿 <strong>Modo recuperación activo:</strong> tu meta base baja un 25% hoy ({effectiveBaseGoal.toLocaleString('es-ES')} pasos).
+        </div>
+      )}
+
       {fineSteps > 0 && (
         <div className="mb-3 bg-[#FCE8E6] border border-[#F5C6C2] rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-[#9E2A2B]">
           <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1119,6 +1180,352 @@ export function FlashChallengeModal({
   );
 }
 
+export function RecoveryPromptModal({
+  reasonLabel = 'tu energía de hoy',
+  dayLabel = 'hoy',
+  baseSteps = 10000,
+  onAccept,
+  onClose,
+}) {
+  const reducedSteps = Math.round(baseSteps * 0.75);
+
+  return (
+    <ModalShell
+      title="¿Activar modo recuperación? 🌿"
+      subtitle={`Has marcado ${reasonLabel} · Adapta tu día sin penalizar tu Health Score`}
+      bg="#EDD5E2"
+      onClose={onClose}
+    >
+      <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] space-y-3 mb-4 text-xs text-[#3E3B35]">
+        <p className="leading-relaxed">
+          Si te apetece bajar el ritmo {dayLabel}, podemos suavizar tus objetivos sin que te baje la nota:
+        </p>
+        <ul className="space-y-2">
+          <li className="flex items-start gap-2 bg-[#FAF7F2] p-2.5 rounded-2xl">
+            <span className="text-base leading-none">👟</span>
+            <span>
+              <strong>Pasos (-25%):</strong> tu meta pasa de{' '}
+              {baseSteps.toLocaleString('es-ES')} a{' '}
+              <strong>{reducedSteps.toLocaleString('es-ES')} pasos</strong>.
+            </span>
+          </li>
+          <li className="flex items-start gap-2 bg-[#FAF7F2] p-2.5 rounded-2xl">
+            <span className="text-base leading-none">🧘</span>
+            <span>
+              <strong>Movimiento suave:</strong> un <strong>paseo tranquilo</strong> o{' '}
+              <strong>estiramientos</strong> cuentan como deporte cumplido.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => {
+            onAccept();
+            onClose();
+          }}
+          className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
+        >
+          <HeartHandshake className="w-4 h-4 text-[#EDD5E2]" />
+          Sí, activar modo recuperación 🌿
+        </button>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full py-3 rounded-2xl bg-white border border-[#E6DFD3] text-[#6F6A61] font-bold text-xs"
+        >
+          No, mantener mis objetivos normales
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+export function RepairHabitModal({ slipNotif, onConfirmRepair, onClose }) {
+  const [selectedPreset, setSelectedPreset] = useState(REPAIR_HABIT_PRESETS[0]);
+  const [customHabit, setCustomHabit] = useState('');
+  const defaultWhen = new Date().getHours() < 18 ? 'today' : 'tomorrow';
+  const [when, setWhen] = useState(defaultWhen);
+
+  if (!slipNotif) return null;
+
+  const finalHabit = customHabit.trim() || selectedPreset;
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!finalHabit) return;
+    onConfirmRepair(slipNotif, finalHabit, when);
+    onClose();
+  };
+
+  return (
+    <ModalShell
+      title="Reparación positiva 🌱"
+      subtitle={`Propón un micro-hábito saludable a ${slipNotif.senderName} (+0.5 pt al cumplirlo)`}
+      bg="#DCE5D8"
+      onClose={onClose}
+    >
+      <div className="bg-white rounded-2xl p-3 border border-[#EDE7DC] mb-4 text-xs text-[#5E5951]">
+        🍪 Pecado confesado:{' '}
+        <strong className="text-[#1F201D]">
+          {slipNotif.slipText || slipNotif.message}
+        </strong>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="block text-xs font-bold text-[#6F6A61] mb-2">
+            Elige un micro-hábito reparador
+          </label>
+          <div className="grid grid-cols-1 gap-2">
+            {REPAIR_HABIT_PRESETS.map((preset) => {
+              const active = !customHabit.trim() && selectedPreset === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPreset(preset);
+                    setCustomHabit('');
+                  }}
+                  className={`flex items-center justify-between px-3.5 py-3 rounded-2xl border text-xs font-extrabold transition-all text-left ${
+                    active
+                      ? 'bg-[#DCE5D8] border-[#9BB794] text-[#1F201D]'
+                      : 'bg-white border-[#E6DFD3] text-[#5E5951]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Sprout className="w-4 h-4 text-[#5B7A56] shrink-0" />
+                    {preset}
+                  </span>
+                  {active && <Check className="w-4 h-4 text-[#1F201D]" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-[#6F6A61] mb-1.5">
+            O escribe otro micro-hábito
+          </label>
+          <input
+            type="text"
+            maxLength={65}
+            value={customHabit}
+            onChange={(e) => setCustomHabit(e.target.value)}
+            placeholder="Ej. Tomar una infusión digestiva sin azúcar..."
+            className="w-full px-3.5 py-2.5 rounded-2xl bg-white border border-[#E6DFD3] text-xs font-semibold focus:outline-none focus:border-[#1F201D]"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-[#6F6A61] mb-1.5">
+            ¿Cuándo aplica?
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setWhen('today')}
+              className={`py-2.5 rounded-2xl text-xs font-extrabold border ${
+                when === 'today'
+                  ? 'bg-[#1F201D] text-white border-[#1F201D]'
+                  : 'bg-white text-[#6F6A61] border-[#E6DFD3]'
+              }`}
+            >
+              Para hoy
+            </button>
+            <button
+              type="button"
+              onClick={() => setWhen('tomorrow')}
+              className={`py-2.5 rounded-2xl text-xs font-extrabold border ${
+                when === 'tomorrow'
+                  ? 'bg-[#1F201D] text-white border-[#1F201D]'
+                  : 'bg-white text-[#6F6A61] border-[#E6DFD3]'
+              }`}
+            >
+              Para mañana
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm flex items-center justify-center gap-2"
+        >
+          <Sprout className="w-4 h-4 text-[#DCE5D8]" />
+          Proponer reparación ({when === 'today' ? 'hoy' : 'mañana'})
+        </button>
+      </form>
+    </ModalShell>
+  );
+}
+
+export function PauseModeModal({
+  todayKey = getTodayKey(),
+  activePause = null,
+  onSavePause,
+  onEndPause,
+  onClose,
+}) {
+  const [reasonId, setReasonId] = useState(PAUSE_REASONS[0].id);
+  const [startDate, setStartDate] = useState(todayKey);
+  const [endDate, setEndDate] = useState(() => {
+    const dt = parseDateKey(todayKey);
+    dt.setDate(dt.getDate() + 2);
+    return formatDateKey(dt);
+  });
+
+  const applyDurationDays = (numDays) => {
+    const start = parseDateKey(todayKey);
+    const end = new Date(start);
+    end.setDate(start.getDate() + Math.max(1, numDays) - 1);
+    setStartDate(todayKey);
+    setEndDate(formatDateKey(end));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!startDate || !endDate) return;
+    const safeStart = startDate <= endDate ? startDate : endDate;
+    const safeEnd = startDate <= endDate ? endDate : startDate;
+    const chosen =
+      PAUSE_REASONS.find((r) => r.id === reasonId) || PAUSE_REASONS[0];
+
+    onSavePause({
+      startDate: safeStart,
+      endDate: safeEnd,
+      reason: chosen.label,
+      emoji: chosen.emoji,
+    });
+    onClose();
+  };
+
+  return (
+    <ModalShell
+      title="Modo pausa ⏸️"
+      subtitle="Protege tus medias en viajes, exámenes o enfermedad"
+      bg="#DCE4EC"
+      onClose={onClose}
+    >
+      {activePause && (
+        <div className="bg-[#DCE4EC]/75 border border-[#B8CCE0] rounded-3xl p-4 mb-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-[#1F201D]">
+              {activePause.emoji} Pausa activa: {activePause.reason}
+            </span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-[#4F6E8E]">
+              Activa
+            </span>
+          </div>
+          <p className="text-[11px] text-[#3B526B]">
+            Del <strong className="capitalize">{formatShortDate(activePause.startDate)}</strong> al{' '}
+            <strong className="capitalize">{formatShortDate(activePause.endDate)}</strong>. Estos días no arrastran tus medias semanales ni mensuales.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onEndPause(activePause.id);
+              onClose();
+            }}
+            className="w-full py-2.5 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+          >
+            <Play className="w-3.5 h-3.5 text-[#DCE5D8]" />
+            Reanudar rutina ahora (terminar pausa)
+          </button>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="block text-xs font-bold text-[#6F6A61] mb-2">
+            Motivo de la pausa
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {PAUSE_REASONS.map((r) => {
+              const active = reasonId === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setReasonId(r.id)}
+                  className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl border text-xs font-extrabold transition-all ${
+                    active
+                      ? 'bg-[#1F201D] text-white border-[#1F201D]'
+                      : 'bg-white text-[#1F201D] border-[#E6DFD3]'
+                  }`}
+                >
+                  <span>{r.emoji}</span>
+                  <span className="truncate">{r.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-[#6F6A61] mb-2">
+            Duración rápida desde hoy
+          </label>
+          <div className="grid grid-cols-4 gap-1.5">
+            {[2, 3, 5, 7].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => applyDurationDays(d)}
+                className="py-2 rounded-xl bg-white border border-[#E6DFD3] text-xs font-extrabold text-[#1F201D] active:scale-95 transition-transform"
+              >
+                {d} días
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-bold text-[#6F6A61] mb-1">
+              Desde
+            </label>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-2xl bg-white border border-[#E6DFD3] text-xs font-bold"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-[#6F6A61] mb-1">
+              Hasta (incluido)
+            </label>
+            <input
+              type="date"
+              value={endDate}
+              min={startDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-2xl bg-white border border-[#E6DFD3] text-xs font-bold"
+            />
+          </div>
+        </div>
+
+        <p className="text-[11px] text-[#7B756C] leading-relaxed">
+          Durante los días en pausa puedes seguir registrando hábitos si te apetece, pero tus medias no bajarán si descansas.
+        </p>
+
+        <button
+          type="submit"
+          className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm flex items-center justify-center gap-2"
+        >
+          <PauseCircle className="w-4 h-4 text-[#DCE4EC]" />
+          Activar modo pausa
+        </button>
+      </form>
+    </ModalShell>
+  );
+}
+
 export function WeeklyWrappedModal({
   wrappedData,
   currentBet = '',
@@ -1381,13 +1788,20 @@ export function PhotoViewerModal({ proof, onClose }) {
   );
 }
 
-
 export function PartnerRingModal({
   partnerProfile,
   partnerLog = {},
   partnerGoals = {},
   partnerCustomHabits = [],
-  partnerScoreObj = { score: 0, completed: 0, total: 5, isRestDay: false, bonusPoints: 0 },
+  partnerScoreObj = {
+    score: 0,
+    completed: 0,
+    total: 5,
+    isRestDay: false,
+    isPausedDay: false,
+    bonusPoints: 0,
+  },
+  partnerPause = null,
   partnerFineSteps = 0,
   dayLabel = 'hoy',
   onClose,
@@ -1404,6 +1818,7 @@ export function PartnerRingModal({
   const segLen = circumference / segments.length - gap;
   const eatProg = getEatProgress(partnerLog);
   const isRestDay = Boolean(partnerScoreObj.isRestDay);
+  const isPaused = Boolean(partnerPause || partnerScoreObj.isPausedDay);
   const sharedHabits = partnerCustomHabits.filter((h) => h.shared);
 
   return (
@@ -1432,7 +1847,9 @@ export function PartnerRingModal({
                 )}
               </div>
               <p className="text-xs text-[#7B756C]">
-                {isRestDay
+                {isPaused
+                  ? `Modo pausa (${partnerPause?.reason || 'Pausa'}) ⏸️`
+                  : isRestDay
                   ? 'Día libre protegido 🏖️'
                   : `${partnerScoreObj.completed} de ${partnerScoreObj.total} hábitos completados ${dayLabel}`}
               </p>
@@ -1449,12 +1866,19 @@ export function PartnerRingModal({
         </div>
 
         <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] flex flex-col items-center">
-          {partnerScoreObj.bonusPoints > 0 && (
-            <div className="mb-2">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DCE5D8] text-[#3D6A37]">
-                <Sparkles className="w-3 h-3" />+
-                {partnerScoreObj.bonusPoints.toFixed(1)} bonus
-              </span>
+          {(partnerLog?.recoveryMode || partnerScoreObj.bonusPoints > 0) && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 mb-2">
+              {partnerLog?.recoveryMode && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EDD5E2]/80 text-[#7A395D]">
+                  🌿 Modo suave
+                </span>
+              )}
+              {partnerScoreObj.bonusPoints > 0 && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DCE5D8] text-[#3D6A37]">
+                  <Sparkles className="w-3 h-3" />+
+                  {partnerScoreObj.bonusPoints.toFixed(1)} bonus
+                </span>
+              )}
             </div>
           )}
 
@@ -1462,14 +1886,15 @@ export function PartnerRingModal({
           <div className="relative flex items-center justify-center my-1">
             <svg width={size} height={size} className="-rotate-90">
               {segments.map((seg, index) => {
-                const ratio = isRestDay
-                  ? 1
-                  : getHabitCompletionRatio(
-                      seg.id,
-                      partnerLog,
-                      partnerGoals,
-                      seg.id === 'steps' ? partnerFineSteps : 0
-                    );
+                const ratio =
+                  isPaused || isRestDay
+                    ? 1
+                    : getHabitCompletionRatio(
+                        seg.id,
+                        partnerLog,
+                        partnerGoals,
+                        seg.id === 'steps' ? partnerFineSteps : 0
+                      );
                 const offset = -(index * (circumference / segments.length));
                 const fillLen = segLen * ratio;
                 return (
@@ -1491,7 +1916,13 @@ export function PartnerRingModal({
                         cy={size / 2}
                         r={radius}
                         fill="none"
-                        stroke={isRestDay ? '#EAD07A' : seg.ringColor}
+                        stroke={
+                          isPaused
+                            ? '#9BB8D3'
+                            : isRestDay
+                            ? '#EAD07A'
+                            : seg.ringColor
+                        }
                         strokeWidth={strokeWidth}
                         strokeLinecap="round"
                         strokeDasharray={`${fillLen} ${circumference - fillLen}`}
@@ -1505,7 +1936,19 @@ export function PartnerRingModal({
             </svg>
 
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              {isRestDay ? (
+              {isPaused ? (
+                <>
+                  <span className="text-2xl mb-1">
+                    {partnerPause?.emoji || '⏸️'}
+                  </span>
+                  <span className="text-base font-extrabold text-[#1F201D]">
+                    En pausa
+                  </span>
+                  <span className="text-[11px] font-medium text-[#8C877E]">
+                    Sin penalizar
+                  </span>
+                </>
+              ) : isRestDay ? (
                 <>
                   <span className="text-2xl mb-1">🏖️</span>
                   <span className="text-base font-extrabold text-[#1F201D]">
@@ -1583,7 +2026,11 @@ export function PartnerRingModal({
                 detail = `${partnerLog.sport.type} · ${partnerLog.sport.minutes}m ✓`;
               } else if (seg.id === 'steps') {
                 const count = partnerLog?.steps?.count || 0;
-                const goal = (partnerGoals?.stepsGoal || 10000) + partnerFineSteps;
+                const goal = getEffectiveStepsGoal(
+                  partnerGoals,
+                  partnerLog,
+                  partnerFineSteps
+                );
                 detail = `${count.toLocaleString('es-ES')} / ${goal.toLocaleString('es-ES')}`;
               } else if (seg.id === 'sleep' && partnerLog?.sleep?.hours) {
                 detail = `${partnerLog.sleep.hours}h${done ? ' ✓' : ''}`;

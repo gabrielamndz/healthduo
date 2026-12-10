@@ -36,6 +36,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   Clock,
+  Sprout,
+  PauseCircle,
+  X,
 } from 'lucide-react';
 import { auth, db } from './firebase';
 import {
@@ -56,6 +59,9 @@ import {
   DEFAULT_GOALS,
   getPlayerColor,
   getEatProgress,
+  getEffectiveStepsGoal,
+  getPauseForDate,
+  getPendingHabitsForDay,
   isHabitDone,
   calculateDayScore,
   getHabitWeeklyProgress,
@@ -81,6 +87,9 @@ import {
   WeeklyWrappedModal,
   PhotoViewerModal,
   PartnerRingModal,
+  RecoveryPromptModal,
+  RepairHabitModal,
+  PauseModeModal,
 } from './components/HabitModals';
 
 const HABIT_ICONS = {
@@ -113,14 +122,18 @@ export default function App() {
   const [fines, setFines] = useState([]);
   const [proofs, setProofs] = useState([]);
   const [flashChallenges, setFlashChallenges] = useState([]);
+  const [repairs, setRepairs] = useState([]);
 
   const [tab, setTab] = useState('today');
   const [activeModal, setActiveModal] = useState(null);
+  const [recoveryPrompt, setRecoveryPrompt] = useState(null);
+  const [repairTargetNotif, setRepairTargetNotif] = useState(null);
   const [viewerProof, setViewerProof] = useState(null);
   const [toast, setToast] = useState('');
   const [editingYesterday, setEditingYesterday] = useState(false);
   const [wrappedShownForWeek, setWrappedShownForWeek] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [dismissedReminderDate, setDismissedReminderDate] = useState('');
 
   const [lastSeenFeedAt, setLastSeenFeedAt] = useState(() => {
     return Number(localStorage.getItem('hd_last_seen_feed') || 0);
@@ -226,7 +239,8 @@ export default function App() {
         if (data.lastDate && typeof data.lastSteps === 'number') {
           const existing = myLogs[data.lastDate]?.steps?.count || 0;
           if (data.lastSteps > existing) {
-            const goal = myProfile.goals?.stepsGoal || 10000;
+            const targetLog = myLogs[data.lastDate] || {};
+            const goal = getEffectiveStepsGoal(myProfile.goals, targetLog, 0);
             await setDoc(
               doc(db, 'users', user.uid, 'dailyLogs', data.lastDate),
               {
@@ -400,7 +414,6 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
-  // Notificaciones activas en el feed (últimas 24h + pecados pendientes sin juzgar)
   const notifications = useMemo(() => {
     const cutoff = nowTick - TWENTY_FOUR_HOURS_MS;
     return rawNotifications.filter((n) => {
@@ -411,12 +424,10 @@ export default function App() {
     });
   }, [rawNotifications, nowTick]);
 
-  // Todos los pecados para el desplegable Juicios en Pique
   const allSlips = useMemo(() => {
     return rawNotifications.filter((n) => n.type === 'slip');
   }, [rawNotifications]);
 
-  // Pecados pendientes de juicio en Hoy (24h vigentes, de la pareja y sin resolver)
   const pendingSlips = useMemo(() => {
     if (!user) return [];
     const cutoff = nowTick - TWENTY_FOUR_HOURS_MS;
@@ -456,6 +467,22 @@ export default function App() {
     );
     const unsub = onSnapshot(q, (snap) => {
       setFlashChallenges(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    return () => unsub();
+  }, [couple?.id]);
+
+  useEffect(() => {
+    if (!couple?.id) {
+      setRepairs([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'couples', couple.id, 'repairs'),
+      orderBy('createdAt', 'desc'),
+      limit(30)
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      setRepairs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     return () => unsub();
   }, [couple?.id]);
@@ -529,6 +556,8 @@ export default function App() {
             ? 'HealthDuo 💌'
             : type === 'fine'
             ? 'HealthDuo 🚩'
+            : type === 'repair'
+            ? 'HealthDuo 🌱'
             : type === 'slip'
             ? 'HealthDuo 🍪'
             : type === 'flash'
@@ -546,7 +575,6 @@ export default function App() {
     }
   };
 
-  // Elimina de Pique la notificación de un hábito cuando se desmarca accidentalmente
   const removeHabitNotification = async (habitKey, fallbackTitle = '') => {
     if (!couple?.id || !user || !habitKey) return;
     const toDelete = rawNotifications.filter((n) => {
@@ -631,7 +659,8 @@ export default function App() {
         field === 'screen' ||
         field === 'sleep' ||
         (field === 'steps' && !value?.done) ||
-        (field === 'eat' && (!value?.meals || Object.values(value.meals).every((v) => !v))));
+        (field === 'eat' &&
+          (!value?.meals || Object.values(value.meals).every((v) => !v))));
 
     if (notifyMessage) {
       if (notifType === 'habit' && habitKey !== 'eat') {
@@ -716,9 +745,12 @@ export default function App() {
     if (rawSteps !== null) {
       shortcutHandledRef.current = true;
       const num = Math.max(0, Math.round(Number(rawSteps) || 0));
-      const baseGoal = myProfile.goals?.stepsGoal || 10000;
       const extraFine = getFineStepsForUserOnDate(fines, user.uid, todayKey);
-      const goal = baseGoal + extraFine;
+      const goal = getEffectiveStepsGoal(
+        myProfile.goals,
+        myLogs[todayKey],
+        extraFine
+      );
       setDoc(
         doc(db, 'users', user.uid, 'dailyLogs', todayKey),
         {
@@ -732,7 +764,7 @@ export default function App() {
         window.history.replaceState({}, document.title, window.location.pathname);
       });
     }
-  }, [user, myProfile, fines, todayKey]);
+  }, [user, myProfile, fines, todayKey, myLogs]);
 
   const myCustomHabits = useMemo(
     () => [...sharedHabits, ...myPersonalHabits],
@@ -746,6 +778,19 @@ export default function App() {
 
   const myGoals = myProfile?.goals || DEFAULT_GOALS;
   const partnerGoals = partnerProfile?.goals || DEFAULT_GOALS;
+
+  const myActivePause = useMemo(
+    () => getPauseForDate(myProfile?.pausePeriods, activeDayKey),
+    [myProfile?.pausePeriods, activeDayKey]
+  );
+  const myTodayPause = useMemo(
+    () => getPauseForDate(myProfile?.pausePeriods, todayKey),
+    [myProfile?.pausePeriods, todayKey]
+  );
+  const partnerActivePause = useMemo(
+    () => getPauseForDate(partnerProfile?.pausePeriods, activeDayKey),
+    [partnerProfile?.pausePeriods, activeDayKey]
+  );
 
   const myActiveFineSteps = useMemo(
     () => getFineStepsForUserOnDate(fines, user?.uid, activeDayKey),
@@ -764,6 +809,8 @@ export default function App() {
     partnerLog: partnerActiveLog,
     partnerGoals,
     flashChallenges,
+    repairs,
+    pauseInfo: myActivePause,
   });
   const partnerScoreObj = calculateDayScore(
     partnerActiveLog,
@@ -777,6 +824,8 @@ export default function App() {
       partnerLog: activeLog,
       partnerGoals: myGoals,
       flashChallenges,
+      repairs,
+      pauseInfo: partnerActivePause,
     }
   );
 
@@ -819,6 +868,84 @@ export default function App() {
     );
   }, [flashChallenges, user, nowTick]);
 
+  // Reparaciones positivas pendientes asignadas a mí para activeDayKey
+  const activeIncomingRepairs = useMemo(() => {
+    if (!user) return [];
+    return repairs.filter(
+      (r) =>
+        r.targetUid === user.uid &&
+        !r.completed &&
+        r.targetDate === activeDayKey
+    );
+  }, [repairs, user, activeDayKey]);
+
+  // Recordatorio suave a las 21:30 únicamente si quedan hábitos sin registrar hoy
+  const pendingTodayHabits = useMemo(() => {
+    if (!user) return [];
+    if (myTodayPause || myLogs[todayKey]?.restDay) return [];
+    return getPendingHabitsForDay(
+      myLogs[todayKey] || {},
+      myLogs,
+      myCustomHabits,
+      myGoals,
+      todayKey,
+      fines,
+      user.uid
+    );
+  }, [user, myTodayPause, myLogs, todayKey, myCustomHabits, myGoals, fines]);
+
+  const isAfter2130 = useMemo(() => {
+    const dt = new Date(nowTick);
+    const h = dt.getHours();
+    const m = dt.getMinutes();
+    return h > 21 || (h === 21 && m >= 30);
+  }, [nowTick]);
+
+  const showSoft2130Reminder = Boolean(
+    user &&
+      myGoals.softReminder2130 !== false &&
+      isAfter2130 &&
+      pendingTodayHabits.length > 0 &&
+      dismissedReminderDate !== todayKey
+  );
+
+  // Enviar notificación push/local suave una única vez al pasar las 21:30 si quedan hábitos sin registrar
+  useEffect(() => {
+    if (!showSoft2130Reminder || !user) return;
+    const storageKey = `hd_soft_2130_notified_${user.uid}_${todayKey}`;
+    if (localStorage.getItem(storageKey)) return;
+    localStorage.setItem(storageKey, '1');
+
+    const names = pendingTodayHabits.map((h) => h.title).join(', ');
+    const bodyText = `Aún te quedan por registrar hoy: ${names} 🌙`;
+
+    if (myProfile?.pushSubscription?.endpoint) {
+      sendPushNotification({
+        subscription: myProfile.pushSubscription,
+        title: 'HealthDuo · Recordatorio suave 🌙',
+        body: bodyText,
+        url: '/',
+      });
+    } else if (
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification('HealthDuo · Recordatorio suave 🌙', {
+          body: bodyText,
+        });
+      } catch {
+        // Ignorar si el navegador móvil bloquea constructor directo
+      }
+    }
+  }, [
+    showSoft2130Reminder,
+    user,
+    todayKey,
+    pendingTodayHabits,
+    myProfile?.pushSubscription,
+  ]);
+
   const wrappedData = useMemo(() => {
     if (!partnerProfile || !user) return null;
     const now = new Date();
@@ -827,10 +954,15 @@ export default function App() {
       dow === 0 ? getWeekKeysForDate(todayKey) : getPreviousWeekKeys(todayKey);
 
     let mySum = 0;
+    let myCount = 0;
     let partnerSum = 0;
+    let partnerCount = 0;
     let totalSlips = 0;
 
     for (const k of targetKeys) {
+      const mPause = getPauseForDate(myProfile?.pausePeriods, k);
+      const pPause = getPauseForDate(partnerProfile?.pausePeriods, k);
+
       const mRes = calculateDayScore(myLogs[k], myCustomHabits, myGoals, {
         allLogs: myLogs,
         dateKey: k,
@@ -839,6 +971,8 @@ export default function App() {
         partnerLog: partnerLogs[k],
         partnerGoals,
         flashChallenges,
+        repairs,
+        pauseInfo: mPause,
       });
       const pRes = calculateDayScore(
         partnerLogs[k],
@@ -852,17 +986,25 @@ export default function App() {
           partnerLog: myLogs[k],
           partnerGoals: myGoals,
           flashChallenges,
+          repairs,
+          pauseInfo: pPause,
         }
       );
-      mySum += mRes.score;
-      partnerSum += pRes.score;
+      if (!mPause) {
+        mySum += mRes.score;
+        myCount += 1;
+      }
+      if (!pPause) {
+        partnerSum += pRes.score;
+        partnerCount += 1;
+      }
       totalSlips +=
         (myLogs[k]?.eat?.slips?.length || 0) +
         (partnerLogs[k]?.eat?.slips?.length || 0);
     }
 
-    const myAvg = mySum / 7;
-    const partnerAvg = partnerSum / 7;
+    const myAvg = myCount > 0 ? mySum / myCount : 0;
+    const partnerAvg = partnerCount > 0 ? partnerSum / partnerCount : 0;
     let winnerUid = null;
     let winnerName = 'Empate';
     let winnerHeadline = '¡Empate total esta semana!';
@@ -901,8 +1043,10 @@ export default function App() {
     partnerGoals,
     fines,
     flashChallenges,
+    repairs,
     partnerUid,
     myProfile?.firstName,
+    myProfile?.pausePeriods,
     couple?.weeklyBet,
   ]);
 
@@ -939,6 +1083,24 @@ export default function App() {
     localStorage.setItem('hd_last_seen_feed', String(now));
   };
 
+  const handleSetRecoveryMode = async (enabled) => {
+    if (!user) return;
+    await setDoc(
+      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
+      {
+        date: activeDayKey,
+        recoveryMode: Boolean(enabled),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    showToast(
+      enabled
+        ? 'Modo recuperación activado (-25% pasos y movimiento suave) 🌿'
+        : 'Modo normal restaurado'
+    );
+  };
+
   const handleSelectMood = async (moodId) => {
     if (!user) return;
     await setDoc(
@@ -951,6 +1113,13 @@ export default function App() {
       { merge: true }
     );
     showToast('Estado de ánimo guardado');
+
+    if ((moodId === 'awful' || moodId === 'bad') && !activeLog.recoveryMode) {
+      setRecoveryPrompt({
+        reasonLabel: moodId === 'awful' ? 'ánimo "Fatal"' : 'ánimo "Mal"',
+      });
+      setActiveModal('recoveryPrompt');
+    }
   };
 
   const handleTogglePeriod = async () => {
@@ -972,6 +1141,10 @@ export default function App() {
         });
       }
       showToast('Semana de regla marcada 🌸');
+      if (!activeLog.recoveryMode) {
+        setRecoveryPrompt({ reasonLabel: 'Semana de regla 🌸' });
+        setActiveModal('recoveryPrompt');
+      }
     } else {
       await removeHabitNotification('period');
       showToast('Semana de regla desmarcada');
@@ -1045,6 +1218,48 @@ export default function App() {
       await removeHabitNotification('rest');
       showToast('Comodín desactivado');
     }
+  };
+
+  const handleSavePause = async ({ startDate, endDate, reason, emoji }) => {
+    if (!user) return;
+    const existing = Array.isArray(myProfile?.pausePeriods)
+      ? myProfile.pausePeriods
+      : [];
+    const newPause = {
+      id: `pause_${Date.now()}`,
+      startDate,
+      endDate,
+      reason,
+      emoji,
+    };
+    const updated = [newPause, ...existing].slice(0, 15);
+    await updateDoc(doc(db, 'users', user.uid), {
+      pausePeriods: updated,
+    });
+    await pushNotification(
+      `ha activado modo pausa (${emoji} ${reason}, del ${formatShortDate(startDate)} al ${formatShortDate(endDate)}) ⏸️`,
+      'rest'
+    );
+    showToast(`Modo pausa activado (${emoji} ${reason}) ⏸️`);
+  };
+
+  const handleEndPause = async (pauseId) => {
+    if (!user) return;
+    const existing = Array.isArray(myProfile?.pausePeriods)
+      ? myProfile.pausePeriods
+      : [];
+    const updated = existing
+      .map((p) => {
+        if (p.id !== pauseId) return p;
+        if (p.startDate >= todayKey) return null;
+        return { ...p, endDate: yesterdayKey };
+      })
+      .filter(Boolean);
+
+    await updateDoc(doc(db, 'users', user.uid), {
+      pausePeriods: updated,
+    });
+    showToast('Pausa finalizada · ¡de vuelta a la rutina! 🚀');
   };
 
   const handleSaveWeeklyBet = async (text) => {
@@ -1275,6 +1490,74 @@ export default function App() {
     );
   };
 
+  const handleOpenRepairModal = (notif) => {
+    setRepairTargetNotif(notif);
+    setActiveModal('repair');
+  };
+
+  const handleConfirmRepair = async (notif, habitTitle, when) => {
+    if (!couple?.id || !user || !myProfile) return;
+    const byName = myProfile.firstName || 'Tu pareja';
+    const currentTodayKey = getTodayKey();
+    const targetDate =
+      when === 'today' ? currentTodayKey : getTomorrowKey(currentTodayKey);
+    const whenLabel = when === 'today' ? 'hoy' : 'mañana';
+
+    await updateDoc(doc(db, 'couples', couple.id, 'notifications', notif.id), {
+      resolution: {
+        type: 'repair',
+        byName,
+        habitTitle,
+        targetDate,
+        whenLabel,
+        completed: false,
+        at: Date.now(),
+      },
+    });
+
+    await addDoc(collection(db, 'couples', couple.id, 'repairs'), {
+      notifId: notif.id,
+      senderUid: user.uid,
+      byName,
+      targetUid: notif.senderUid,
+      habitTitle,
+      targetDate,
+      whenLabel,
+      completed: false,
+      createdAt: serverTimestamp(),
+    });
+
+    await pushNotification(
+      `te ha propuesto una reparación positiva para ${whenLabel}: "${habitTitle}" 🌱✨`,
+      'repair'
+    );
+    showToast(`Reparación positiva propuesta para ${whenLabel} 🌱`);
+  };
+
+  const handleCompleteRepair = async (repair) => {
+    if (!couple?.id || !user) return;
+    await updateDoc(doc(db, 'couples', couple.id, 'repairs', repair.id), {
+      completed: true,
+      completedDateKey: activeDayKey,
+      completedAt: serverTimestamp(),
+    });
+
+    if (repair.notifId) {
+      await updateDoc(
+        doc(db, 'couples', couple.id, 'notifications', repair.notifId),
+        {
+          'resolution.completed': true,
+        }
+      ).catch(() => {});
+    }
+
+    await pushNotification(
+      `¡ha completado su reparación positiva "${repair.habitTitle}" (+0.5 pt)! 🌱💚`,
+      'repair'
+    );
+    showToast('¡Reparación positiva cumplida! +0.5 pt 🌱');
+  };
+
   const handleLinkPartner = async (code) => {
     if (!user || !myProfile) {
       return { ok: false, message: 'Espera un momento a que cargue tu perfil.' };
@@ -1337,6 +1620,7 @@ export default function App() {
     if (isGoalsLocked) {
       await updateDoc(doc(db, 'users', user.uid), {
         'goals.showPeriodTracker': Boolean(newGoals.showPeriodTracker),
+        'goals.softReminder2130': newGoals.softReminder2130 !== false,
       });
       showToast('Preferencia actualizada ✓');
       return;
@@ -1480,11 +1764,11 @@ export default function App() {
     if (id === 'sport') {
       if (activeLog.sport?.done)
         return `${activeLog.sport.type} · ${activeLog.sport.minutes}m ✓`;
-      return 'Sin registrar';
+      return activeLog.recoveryMode ? 'Paseo / estiramiento 🌿' : 'Sin registrar';
     }
     if (id === 'steps') {
       const count = activeLog.steps?.count || 0;
-      const goal = (myGoals.stepsGoal || 10000) + myActiveFineSteps;
+      const goal = getEffectiveStepsGoal(myGoals, activeLog, myActiveFineSteps);
       return `${count.toLocaleString('es-ES')} / ${goal.toLocaleString('es-ES')}`;
     }
     if (id === 'screen') {
@@ -1574,6 +1858,58 @@ export default function App() {
 
         {tab === 'today' && (
           <main className="space-y-3.5 pb-28">
+            {/* Recordatorio suave a las 21:30 si quedan hábitos sin registrar */}
+            {showSoft2130Reminder && !editingYesterday && (
+              <div className="bg-[#FAF0C8]/90 border border-[#E7D382] rounded-3xl p-3.5 flex items-start justify-between gap-2.5 shadow-[0_4px_16px_rgba(142,115,36,0.08)]">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-extrabold text-[#6E5611] flex items-center gap-1.5">
+                    🌙 Recordatorio suave (21:30)
+                  </p>
+                  <p className="text-xs text-[#3E3B35] mt-0.5 leading-snug">
+                    Aún te quedan por registrar:{' '}
+                    <strong className="text-[#1F201D]">
+                      {pendingTodayHabits.map((h) => h.title).join(', ')}
+                    </strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDismissedReminderDate(todayKey)}
+                  className="w-7 h-7 rounded-full bg-white/75 flex items-center justify-center text-[#6E5611] shrink-0"
+                  aria-label="Cerrar recordatorio"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Banner de Modo Pausa activo */}
+            {myActivePause && (
+              <div className="bg-[#DCE4EC]/85 border border-[#B8CCE0] rounded-3xl p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#3B5672] flex items-center gap-1.5">
+                    <PauseCircle className="w-3.5 h-3.5" />
+                    Modo pausa activo · {myActivePause.emoji}{' '}
+                    {myActivePause.reason}
+                  </p>
+                  <p className="text-xs text-[#1F201D] mt-0.5">
+                    Hasta el{' '}
+                    <strong className="capitalize">
+                      {formatShortDate(myActivePause.endDate)}
+                    </strong>{' '}
+                    · Tus medias están protegidas
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('pause')}
+                  className="px-3 py-1.5 rounded-2xl bg-white text-[#1F201D] border border-[#CBD8E4] text-[11px] font-bold shrink-0"
+                >
+                  Gestionar
+                </button>
+              </div>
+            )}
+
             {/* Tarjetas destacadas de Juicio pendiente (pecados sin resolver < 24h) */}
             {pendingSlips.map((slipNotif) => {
               const slipTimeStr =
@@ -1612,47 +1948,76 @@ export default function App() {
                       : slipNotif.message}
                   </p>
 
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => handleResolveSlip(slipNotif, 'forgive')}
-                      className="py-2 px-1.5 rounded-2xl bg-white border border-[#DCE5D8] text-[#3D6A37] text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
+                      className="py-2 px-2 rounded-2xl bg-white border border-[#DCE5D8] text-[#3D6A37] text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
                     >
-                      <span className="flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3 shrink-0" />
-                        Perdonar
-                      </span>
-                      <span className="text-[10px] font-bold mt-0.5">😇</span>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Perdonar 😇</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenRepairModal(slipNotif)}
+                      className="py-2 px-2 rounded-2xl bg-[#DCE5D8] border border-[#B5CCB0] text-[#1F201D] text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
+                    >
+                      <Sprout className="w-3.5 h-3.5 text-[#3D6A37] shrink-0" />
+                      <span>Reparación 🌱</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleResolveSlip(slipNotif, 'fine1')}
-                      className="py-2 px-1.5 rounded-2xl bg-[#1F201D] text-white text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
+                      className="py-2 px-2 rounded-2xl bg-[#1F201D] text-white text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
                     >
                       <span>Nivel 1</span>
-                      <span className="text-[10px] font-bold text-[#F6E6A8] mt-0.5">
-                        +1.500 pasos 🚩
+                      <span className="text-[10px] font-bold text-[#F6E6A8]">
+                        +1.500 🚩
                       </span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleResolveSlip(slipNotif, 'fine2')}
-                      className="py-2 px-1.5 rounded-2xl bg-[#9E2A2B] text-white text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
+                      className="py-2 px-2 rounded-2xl bg-[#9E2A2B] text-white text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
                     >
-                      <span className="flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3 text-[#F6E6A8] shrink-0" />
-                        Nivel 2
-                      </span>
-                      <span className="text-[10px] font-bold text-[#FCE8E6] mt-0.5">
-                        +3.000 pasos 🚩🚩
+                      <AlertTriangle className="w-3 h-3 text-[#F6E6A8] shrink-0" />
+                      <span>Nivel 2</span>
+                      <span className="text-[10px] font-bold text-[#FCE8E6]">
+                        +3.000 🚩🚩
                       </span>
                     </button>
                   </div>
                 </div>
               );
             })}
+
+            {/* Reparaciones positivas pendientes para hoy/ayer */}
+            {activeIncomingRepairs.map((repair) => (
+              <div
+                key={repair.id}
+                className="bg-[#DCE5D8]/85 border-2 border-[#A6C49F] rounded-[28px] p-4 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#3D6A37] flex items-center gap-1">
+                    <Sprout className="w-3.5 h-3.5" />
+                    Reparación positiva de {repair.byName} (+0.5 pt)
+                  </p>
+                  <p className="text-sm font-extrabold text-[#1F201D] truncate mt-0.5">
+                    {repair.habitTitle}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCompleteRepair(repair)}
+                  className="px-3.5 py-2 rounded-2xl bg-[#1F201D] text-white text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                >
+                  ¡Hecho! ✓
+                </button>
+              </div>
+            ))}
 
             <MoodSelector
               selectedMood={activeLog.mood}
@@ -1667,6 +2032,8 @@ export default function App() {
               completed={myScoreObj.completed}
               total={myScoreObj.total}
               isRestDay={myScoreObj.isRestDay}
+              activePause={myActivePause}
+              recoveryMode={Boolean(activeLog.recoveryMode)}
               bonusPoints={myScoreObj.bonusPoints}
               dayLabel={activeDayLabel}
               todayLog={activeLog}
@@ -1676,6 +2043,7 @@ export default function App() {
               partnerName={partnerProfile?.firstName}
               partnerScore={partnerScoreObj.score}
               partnerIsRestDay={partnerScoreObj.isRestDay}
+              partnerPause={partnerActivePause}
               partnerMood={partnerActiveLog.mood}
               partnerPeriod={Boolean(partnerActiveLog.period)}
               weeklyBet={couple?.weeklyBet}
@@ -1726,6 +2094,17 @@ export default function App() {
                   Hábitos de {activeDayLabel}
                 </h2>
                 <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  {activeLog.recoveryMode && (
+                    <button
+                      type="button"
+                      onClick={() => handleSetRecoveryMode(false)}
+                      title="Pulsa para desactivar modo suave"
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#DCE5D8] text-[#3D6A37]"
+                    >
+                      🌿 Suave ✓
+                    </button>
+                  )}
+
                   {myGoals.showPeriodTracker !== false && (
                     <button
                       type="button"
@@ -1768,6 +2147,19 @@ export default function App() {
                       : restWeekStatus.used
                       ? 'Comodín usado'
                       : 'Día libre'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal('pause')}
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 transition-all ${
+                      myActivePause
+                        ? 'bg-[#DCE4EC] text-[#3B5672]'
+                        : 'bg-white border border-[#E6DFD3] text-[#5E5951]'
+                    }`}
+                  >
+                    <PauseCircle className="w-3 h-3" />
+                    {myActivePause ? 'En pausa' : 'Pausa'}
                   </button>
                 </div>
               </div>
@@ -1856,6 +2248,12 @@ export default function App() {
                               </span>
                             ))}
                           </div>
+                        )}
+
+                        {habit.id === 'steps' && activeLog.recoveryMode && (
+                          <span className="inline-block mt-1 mr-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white/75 text-[#3D6A37]">
+                            -25% suave 🌿
+                          </span>
                         )}
 
                         {habit.id === 'steps' && myActiveFineSteps > 0 && (
@@ -1999,6 +2397,7 @@ export default function App() {
             partnerCustomHabits={partnerCustomHabits}
             fines={fines}
             flashChallenges={flashChallenges}
+            repairs={repairs}
             betJar={couple?.betJar || []}
             weeklyBet={couple?.weeklyBet || ''}
             weeklyBetAcceptedBy={weeklyBetAcceptedBy}
@@ -2020,6 +2419,7 @@ export default function App() {
             myUid={user.uid}
             onToggleReaction={handleToggleReaction}
             onResolveSlip={handleResolveSlip}
+            onOpenRepair={handleOpenRepairModal}
             onOpenPhoto={setViewerProof}
           />
         )}
@@ -2031,6 +2431,8 @@ export default function App() {
             myCustomHabits={myCustomHabits}
             shortcutToken={myProfile?.shortcutToken || ''}
             currentWeekId={currentWeekId}
+            activePause={myTodayPause}
+            onOpenPauseModal={() => setActiveModal('pause')}
             onLinkPartner={handleLinkPartner}
             onSaveGoals={handleSaveGoals}
             onLockWeeklyGoals={handleLockWeeklyGoals}
@@ -2165,6 +2567,37 @@ export default function App() {
           onClose={() => setActiveModal(null)}
         />
       )}
+      {activeModal === 'recoveryPrompt' && recoveryPrompt && (
+        <RecoveryPromptModal
+          reasonLabel={recoveryPrompt.reasonLabel}
+          dayLabel={activeDayLabel}
+          baseSteps={myGoals.stepsGoal || 10000}
+          onAccept={() => handleSetRecoveryMode(true)}
+          onClose={() => {
+            setRecoveryPrompt(null);
+            setActiveModal(null);
+          }}
+        />
+      )}
+      {activeModal === 'repair' && repairTargetNotif && (
+        <RepairHabitModal
+          slipNotif={repairTargetNotif}
+          onConfirmRepair={handleConfirmRepair}
+          onClose={() => {
+            setRepairTargetNotif(null);
+            setActiveModal(null);
+          }}
+        />
+      )}
+      {activeModal === 'pause' && (
+        <PauseModeModal
+          todayKey={activeDayKey}
+          activePause={myActivePause || myTodayPause}
+          onSavePause={handleSavePause}
+          onEndPause={handleEndPause}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
       {activeModal === 'partnerRing' && (
         <PartnerRingModal
           partnerProfile={partnerProfile}
@@ -2172,6 +2605,7 @@ export default function App() {
           partnerGoals={partnerGoals}
           partnerCustomHabits={partnerCustomHabits}
           partnerScoreObj={partnerScoreObj}
+          partnerPause={partnerActivePause}
           partnerFineSteps={partnerActiveFineSteps}
           dayLabel={activeDayLabel}
           onClose={() => setActiveModal(null)}

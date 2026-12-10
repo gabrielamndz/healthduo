@@ -17,6 +17,7 @@ import {
   Lock,
   Camera,
   Sparkles,
+  PauseCircle,
 } from 'lucide-react';
 import {
   CORE_HABITS,
@@ -24,6 +25,7 @@ import {
   AVATAR_PRESETS,
   getHabitWeeklyTarget,
 } from '../utils/habits';
+import { formatShortDate } from '../utils/dates';
 import { compressImageToDataUrl } from '../utils/images';
 import { subscribeDeviceToPush } from '../utils/push';
 import UserAvatar from './UserAvatar';
@@ -34,6 +36,8 @@ export default function ProfileView({
   myCustomHabits = [],
   shortcutToken = '',
   currentWeekId = '',
+  activePause = null,
+  onOpenPauseModal,
   onLinkPartner,
   onSaveGoals,
   onLockWeeklyGoals,
@@ -84,6 +88,9 @@ export default function ProfileView({
   const [showPeriodTracker, setShowPeriodTracker] = useState(
     goals.showPeriodTracker !== false
   );
+  const [softReminder2130, setSoftReminder2130] = useState(
+    goals.softReminder2130 !== false
+  );
   const [weeklyFreq, setWeeklyFreq] = useState(() => {
     const init = {};
     for (const h of CORE_HABITS) {
@@ -101,6 +108,7 @@ export default function ProfileView({
       setSleepBedtime(g.sleepBedtime || '23:30');
       setSleepHoursGoal(g.sleepHoursGoal || 8);
       setShowPeriodTracker(g.showPeriodTracker !== false);
+      setSoftReminder2130(g.softReminder2130 !== false);
       const nextFreq = {};
       for (const h of [...CORE_HABITS, ...myCustomHabits]) {
         nextFreq[h.id] = getHabitWeeklyTarget(h, g);
@@ -216,6 +224,7 @@ export default function ProfileView({
     sleepBedtime: sleepBedtime || '23:30',
     sleepHoursGoal: Math.max(4, Number(sleepHoursGoal) || 8),
     showPeriodTracker,
+    softReminder2130,
     weeklyFreq,
   });
 
@@ -241,6 +250,15 @@ export default function ProfileView({
         showPeriodTracker: nextVal,
       });
     }
+  };
+
+  const handleToggleSoftReminder = async () => {
+    const nextVal = !softReminder2130;
+    setSoftReminder2130(nextVal);
+    await onSaveGoals({
+      ...goals,
+      softReminder2130: nextVal,
+    });
   };
 
   const allHabitsForFreq = [...CORE_HABITS, ...myCustomHabits];
@@ -438,6 +456,36 @@ export default function ProfileView({
         )}
       </div>
 
+      {/* 2b. Modo pausa (viajes, exámenes o enfermedad) */}
+      <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] flex items-center justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-2xl bg-[#DCE4EC] flex items-center justify-center text-[#4F6E8E] shrink-0">
+            <PauseCircle className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-extrabold text-[#1F201D]">
+              Modo pausa (viajes, exámenes, salud)
+            </h3>
+            <p className="text-[11px] text-[#6F6A61] mt-0.5 leading-snug">
+              {activePause
+                ? `${activePause.emoji} Activo (${activePause.reason}) hasta el ${formatShortDate(activePause.endDate)}`
+                : 'Congela varios días seguidos sin arrastrar medias bajas'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenPauseModal}
+          className={`px-3.5 py-2 rounded-2xl text-xs font-bold shrink-0 ${
+            activePause
+              ? 'bg-[#1F201D] text-white'
+              : 'bg-[#FAF7F2] border border-[#E6DFD3] text-[#1F201D]'
+          }`}
+        >
+          {activePause ? 'Gestionar' : 'Programar'}
+        </button>
+      </div>
+
       {/* 3. Objetivos personales + Bloqueo manual semanal + Seguimiento menstrual */}
       <form
         onSubmit={handleGoalsSubmit}
@@ -524,7 +572,7 @@ export default function ProfileView({
               Mostrar botón «Semana de regla 🌸»
             </p>
             <p className="text-[11px] text-[#8C877E]">
-              Permite marcarla en Hoy y verla en el mapa mensual
+              Permite marcarla en Hoy y activar el modo recuperación
             </p>
           </div>
           <button
@@ -645,7 +693,7 @@ export default function ProfileView({
         </div>
       </div>
 
-      {/* 5. Notificaciones Push (al final y plegable una vez configuradas) */}
+      {/* 5. Notificaciones Push + Recordatorio suave 21:30 */}
       <div className="bg-[#DCE4EC]/55 rounded-[28px] border border-[#CBD8E4] overflow-hidden">
         <button
           type="button"
@@ -690,8 +738,33 @@ export default function ProfileView({
         {showPushSettings && (
           <div className="px-5 pb-5 space-y-3 border-t border-[#CBD8E4]/70 pt-3">
             <p className="text-xs text-[#4C5C6E] leading-relaxed">
-              Recibe un aviso en la pantalla bloqueada cada vez que tu pareja complete un hábito, confiese un capricho, ponga una multa o te envíe ánimos.
+              Recibe un aviso en la pantalla bloqueada cada vez que tu pareja complete un hábito, confiese un capricho o proponga un juicio.
             </p>
+
+            {/* Interruptor recordatorio suave 21:30 */}
+            <div className="bg-white/80 rounded-2xl p-3 border border-[#CBD8E4] flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-[#1F201D]">
+                  Recordatorio suave a las 21:30 🌙
+                </p>
+                <p className="text-[11px] text-[#5E6D7E]">
+                  Solo avisa si te quedan hábitos sin registrar hoy
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleSoftReminder}
+                className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                  softReminder2130 ? 'bg-[#1F201D]' : 'bg-[#CBD5E0]'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                    softReminder2130 ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
 
             {partnerProfile && (
               <p className="text-[11px] font-semibold text-[#5E6D7E]">

@@ -8,6 +8,7 @@ import {
   Scale,
   ChevronDown,
   ChevronUp,
+  Sprout,
 } from 'lucide-react';
 import { FEED_REACTIONS } from '../utils/habits';
 import {
@@ -17,7 +18,16 @@ import {
   getTodayKey,
 } from '../utils/dates';
 
-function formatFineResolutionLabel(resolution) {
+function formatResolutionLabel(resolution) {
+  if (!resolution) return '';
+  if (resolution.type === 'forgive') {
+    return `😇 Capricho perdonado por ${resolution.byName}`;
+  }
+  if (resolution.type === 'repair') {
+    const whenPart = resolution?.whenLabel ? ` (${resolution.whenLabel})` : '';
+    const statusPart = resolution?.completed ? ' · Cumplido ✓' : '';
+    return `🌱 Reparación${whenPart}: "${resolution.habitTitle}" por ${resolution.byName}${statusPart}`;
+  }
   const steps = Number(resolution?.steps) || 2000;
   const level =
     resolution?.level ||
@@ -27,6 +37,53 @@ function formatFineResolutionLabel(resolution) {
   return `🚩 Multa ${levelPart}(+${steps.toLocaleString('es-ES')} pasos${whenPart}) puesta por ${resolution.byName}`;
 }
 
+function JudgmentActionGrid({ notif, onResolveSlip, onOpenRepair }) {
+  return (
+    <div className="grid grid-cols-2 gap-1.5 pt-1">
+      <button
+        type="button"
+        onClick={() => onResolveSlip(notif, 'forgive')}
+        className="py-2 px-2 rounded-2xl bg-white/95 border border-[#DCE5D8] text-[#3D6A37] text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
+      >
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <span>Perdonar 😇</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onOpenRepair(notif)}
+        className="py-2 px-2 rounded-2xl bg-[#DCE5D8] border border-[#B5CCB0] text-[#1F201D] text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
+      >
+        <Sprout className="w-3.5 h-3.5 text-[#3D6A37] shrink-0" />
+        <span>Reparación 🌱</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onResolveSlip(notif, 'fine1')}
+        className="py-2 px-2 rounded-2xl bg-[#1F201D] text-white text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
+      >
+        <span>Nivel 1</span>
+        <span className="text-[10px] font-bold text-[#F6E6A8]">
+          +1.500 🚩
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onResolveSlip(notif, 'fine2')}
+        className="py-2 px-2 rounded-2xl bg-[#9E2A2B] text-white text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
+      >
+        <AlertTriangle className="w-3 h-3 text-[#F6E6A8] shrink-0" />
+        <span>Nivel 2</span>
+        <span className="text-[10px] font-bold text-[#FCE8E6]">
+          +3.000 🚩🚩
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export default function FeedView({
   notifications,
   allSlips = [],
@@ -34,10 +91,14 @@ export default function FeedView({
   myUid,
   onToggleReaction,
   onResolveSlip,
+  onOpenRepair,
   onOpenPhoto,
 }) {
   const todayKey = getTodayKey();
-  const slipsSource = allSlips.length > 0 ? allSlips : notifications.filter((n) => n.type === 'slip');
+  const slipsSource =
+    allSlips.length > 0
+      ? allSlips
+      : notifications.filter((n) => n.type === 'slip');
 
   const pendingJudgments = slipsSource.filter(
     (n) => n.senderUid !== myUid && !n.resolution
@@ -101,7 +162,7 @@ export default function FeedView({
         </div>
       )}
 
-      {/* 2. Desplegable de Juicios (por si se escapa alguna notificación) */}
+      {/* 2. Desplegable de Juicios */}
       <div className="bg-white/90 rounded-[28px] border border-[#EDE7DC] overflow-hidden">
         <button
           type="button"
@@ -185,44 +246,11 @@ export default function FeedView({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onResolveSlip(n, 'forgive')}
-                          className="py-2 px-1.5 rounded-2xl bg-white border border-[#DCE5D8] text-[#3D6A37] text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
-                        >
-                          <span className="flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3 shrink-0" />
-                            Perdonar
-                          </span>
-                          <span className="text-[10px] font-bold mt-0.5">😇</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => onResolveSlip(n, 'fine1')}
-                          className="py-2 px-1.5 rounded-2xl bg-[#1F201D] text-white text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
-                        >
-                          <span>Nivel 1</span>
-                          <span className="text-[10px] font-bold text-[#F6E6A8] mt-0.5">
-                            +1.500 pasos 🚩
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => onResolveSlip(n, 'fine2')}
-                          className="py-2 px-1.5 rounded-2xl bg-[#9E2A2B] text-white text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
-                        >
-                          <span className="flex items-center gap-1">
-                            <AlertTriangle className="w-3 h-3 text-[#F6E6A8] shrink-0" />
-                            Nivel 2
-                          </span>
-                          <span className="text-[10px] font-bold text-[#FCE8E6] mt-0.5">
-                            +3.000 pasos 🚩🚩
-                          </span>
-                        </button>
-                      </div>
+                      <JudgmentActionGrid
+                        notif={n}
+                        onResolveSlip={onResolveSlip}
+                        onOpenRepair={onOpenRepair}
+                      />
                     </div>
                   );
                 })}
@@ -254,14 +282,13 @@ export default function FeedView({
                           </div>
                           <div
                             className={`text-[10px] font-bold px-2.5 py-1 rounded-xl inline-flex items-center gap-1 ${
-                              n.resolution.type === 'forgive'
+                              n.resolution.type === 'forgive' ||
+                              n.resolution.type === 'repair'
                                 ? 'bg-[#DCE5D8]/80 text-[#3D6A37]'
                                 : 'bg-[#FCE8E6] text-[#9E2A2B]'
                             }`}
                           >
-                            {n.resolution.type === 'forgive'
-                              ? `😇 Perdonado por ${n.resolution.byName}`
-                              : formatFineResolutionLabel(n.resolution)}
+                            {formatResolutionLabel(n.resolution)}
                           </div>
                         </div>
                       );
@@ -305,6 +332,8 @@ export default function FeedView({
                 className={`rounded-3xl p-4 border space-y-2.5 ${
                   n.type === 'cheer'
                     ? 'bg-[#EDD5E2]/55 border-[#E5C6D7]'
+                    : n.type === 'repair'
+                    ? 'bg-[#DCE5D8]/65 border-[#B5CCB0]'
                     : isSlip
                     ? 'bg-[#F2DDD0]/60 border-[#E8C9B7]'
                     : n.type === 'fine'
@@ -345,57 +374,25 @@ export default function FeedView({
                   </button>
                 )}
 
-                {/* Botones de Perdonar / Multa Nivel 1 (+1.500) / Multa Nivel 2 (+3.000) */}
+                {/* 4 botones de resolución en confesiones de caprichos */}
                 {isSlip && !isMine && !n.resolution && (
-                  <div className="grid grid-cols-3 gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onResolveSlip(n, 'forgive')}
-                      className="py-2 px-1.5 rounded-2xl bg-white/90 border border-[#DCE5D8] text-[#3D6A37] text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
-                    >
-                      <span className="flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3 shrink-0" />
-                        Perdonar
-                      </span>
-                      <span className="text-[10px] font-bold mt-0.5">😇</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onResolveSlip(n, 'fine1')}
-                      className="py-2 px-1.5 rounded-2xl bg-[#1F201D] text-white text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
-                    >
-                      <span>Nivel 1</span>
-                      <span className="text-[10px] font-bold text-[#F6E6A8] mt-0.5">
-                        +1.500 pasos 🚩
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onResolveSlip(n, 'fine2')}
-                      className="py-2 px-1.5 rounded-2xl bg-[#9E2A2B] text-white text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
-                    >
-                      <span className="flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3 text-[#F6E6A8] shrink-0" />
-                        Nivel 2
-                      </span>
-                      <span className="text-[10px] font-bold text-[#FCE8E6] mt-0.5">
-                        +3.000 pasos 🚩🚩
-                      </span>
-                    </button>
-                  </div>
+                  <JudgmentActionGrid
+                    notif={n}
+                    onResolveSlip={onResolveSlip}
+                    onOpenRepair={onOpenRepair}
+                  />
                 )}
 
                 {n.resolution && (
                   <div
                     className={`text-[11px] font-bold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 ${
-                      n.resolution.type === 'forgive'
+                      n.resolution.type === 'forgive' ||
+                      n.resolution.type === 'repair'
                         ? 'bg-[#DCE5D8]/80 text-[#3D6A37]'
                         : 'bg-[#FCE8E6] text-[#9E2A2B]'
                     }`}
                   >
-                    {n.resolution.type === 'forgive'
-                      ? `😇 Capricho perdonado por ${n.resolution.byName}`
-                      : formatFineResolutionLabel(n.resolution)}
+                    {formatResolutionLabel(n.resolution)}
                   </div>
                 )}
 

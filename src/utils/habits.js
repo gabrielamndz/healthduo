@@ -20,6 +20,7 @@ export const DEFAULT_GOALS = {
   sleepBedtime: '23:30',
   sleepHoursGoal: 8,
   showPeriodTracker: true,
+  softReminder2130: true,
   weeklyFreq: DEFAULT_WEEKLY_FREQ,
 };
 
@@ -179,7 +180,16 @@ export const SPORTS_LIST = [
   'Natación',
   'Ciclismo',
   'Caminata rápida',
+  'Paseo suave',
+  'Estiramientos',
   'Otro',
+];
+
+export const RECOVERY_SPORTS_LIST = [
+  'Paseo suave',
+  'Estiramientos',
+  'Yoga',
+  'Caminata rápida',
 ];
 
 export const SLIP_PRESETS = [
@@ -189,6 +199,20 @@ export const SLIP_PRESETS = [
   'Bollería',
   'Comida rápida',
   'Refresco azucarado',
+];
+
+export const REPAIR_HABIT_PRESETS = [
+  'Beber 2L de agua 💧',
+  'Cenar sin pantallas 📵',
+  '10 minutos de movilidad 🧘',
+  'Preparar un desayuno saludable 🥣',
+];
+
+export const PAUSE_REASONS = [
+  { id: 'illness', label: 'Enfermedad', emoji: '🤒' },
+  { id: 'travel', label: 'Viaje', emoji: '✈️' },
+  { id: 'exams', label: 'Exámenes / trabajo', emoji: '📚' },
+  { id: 'personal', label: 'Descanso personal', emoji: '🌿' },
 ];
 
 export const FLASH_CHALLENGE_PRESETS = [
@@ -254,6 +278,32 @@ export const MOOD_LEVELS = [
 
 export function getMoodMeta(id) {
   return MOOD_LEVELS.find((m) => m.id === id) || null;
+}
+
+export function getPauseForDate(pausePeriods = [], dateKey) {
+  if (!dateKey || !Array.isArray(pausePeriods) || pausePeriods.length === 0) {
+    return null;
+  }
+  return (
+    pausePeriods.find(
+      (p) =>
+        p &&
+        p.startDate &&
+        p.endDate &&
+        dateKey >= p.startDate &&
+        dateKey <= p.endDate
+    ) || null
+  );
+}
+
+export function getEffectiveStepsGoal(
+  goals = DEFAULT_GOALS,
+  log = null,
+  extraStepsFine = 0
+) {
+  const base = goals?.stepsGoal || 10000;
+  const adjustedBase = log?.recoveryMode ? Math.round(base * 0.75) : base;
+  return adjustedBase + extraStepsFine;
 }
 
 export function computeEatProgressFromMeals(rawMeals = {}) {
@@ -359,7 +409,10 @@ export function isHabitDone(habitId, log, goals = DEFAULT_GOALS, extraStepsFine 
     case 'sport':
       return Boolean(log.sport?.done);
     case 'steps':
-      return (log.steps?.count || 0) >= (goals.stepsGoal || 10000) + extraStepsFine;
+      return (
+        (log.steps?.count || 0) >=
+        getEffectiveStepsGoal(goals, log, extraStepsFine)
+      );
     case 'screen':
       return Boolean(log.screen?.done);
     case 'sleep':
@@ -410,6 +463,38 @@ export function getHabitWeeklyProgress(
   };
 }
 
+export function getPendingHabitsForDay(
+  log = {},
+  allLogs = {},
+  customHabits = [],
+  goals = DEFAULT_GOALS,
+  dateKey = getTodayKey(),
+  fines = [],
+  uid = null
+) {
+  if (log?.restDay) return [];
+  const allHabits = [...CORE_HABITS, ...customHabits];
+  const pending = [];
+
+  for (const h of allHabits) {
+    const fineSteps =
+      h.id === 'steps' ? getFineStepsForUserOnDate(fines, uid, dateKey) : 0;
+    const done = isHabitDone(h.id, log, goals, fineSteps);
+    if (done) continue;
+
+    if (h.id === 'sleep' && log?.sleep?.checkedInAt) {
+      continue;
+    }
+
+    const prog = getHabitWeeklyProgress(h, allLogs, goals, dateKey, fines, uid);
+    if (prog.isFlexibleRest) continue;
+
+    pending.push(h);
+  }
+
+  return pending;
+}
+
 export function hasUsedRestDayThisWeek(allLogs = {}, todayKey = getTodayKey()) {
   const weekKeys = getWeekKeysForDate(todayKey);
   const usedKey = weekKeys.find((k) => Boolean(allLogs[k]?.restDay));
@@ -434,10 +519,33 @@ export function calculateDayScore(
     partnerLog = null,
     partnerGoals = DEFAULT_GOALS,
     flashChallenges = [],
+    repairs = [],
+    pauseInfo = null,
   } = options;
 
   const allHabits = [...CORE_HABITS, ...customHabits];
   const fineToday = dateKey ? getFineStepsForUserOnDate(fines, uid, dateKey) : 0;
+
+  if (pauseInfo) {
+    let completed = 0;
+    for (const h of allHabits) {
+      if (isHabitDone(h.id, log, goals, h.id === 'steps' ? fineToday : 0)) {
+        completed += 1;
+      }
+    }
+    return {
+      score: 10,
+      completed,
+      total: allHabits.length,
+      isRestDay: false,
+      isPausedDay: true,
+      pauseReason: pauseInfo.reason || 'Pausa',
+      bonusPoints: 0,
+      sleepPairBonus: false,
+      flashBonus: 0,
+      repairBonus: 0,
+    };
+  }
 
   if (log?.restDay) {
     let completed = 0;
@@ -451,9 +559,11 @@ export function calculateDayScore(
       completed,
       total: allHabits.length,
       isRestDay: true,
+      isPausedDay: false,
       bonusPoints: 0,
       sleepPairBonus: false,
       flashBonus: 0,
+      repairBonus: 0,
     };
   }
 
@@ -463,9 +573,11 @@ export function calculateDayScore(
       completed: 0,
       total: 0,
       isRestDay: false,
+      isPausedDay: false,
       bonusPoints: 0,
       sleepPairBonus: false,
       flashBonus: 0,
+      repairBonus: 0,
     };
   }
 
@@ -521,7 +633,16 @@ export function calculateDayScore(
     rawScore += flashBonus;
   }
 
-  const bonusPoints = (sleepPairBonus ? 0.5 : 0) + flashBonus;
+  let repairBonus = 0;
+  if (uid && dateKey && repairs?.length) {
+    const doneRepairs = repairs.filter(
+      (r) => r.targetUid === uid && r.completed && r.completedDateKey === dateKey
+    ).length;
+    repairBonus = doneRepairs * 0.5;
+    rawScore += repairBonus;
+  }
+
+  const bonusPoints = (sleepPairBonus ? 0.5 : 0) + flashBonus + repairBonus;
 
   return {
     score: Math.round(rawScore * 10) / 10,
@@ -529,9 +650,11 @@ export function calculateDayScore(
     total: allHabits.length,
     countableTotal: denom,
     isRestDay: false,
+    isPausedDay: false,
     bonusPoints,
     sleepPairBonus,
     flashBonus,
+    repairBonus,
   };
 }
 

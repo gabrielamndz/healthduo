@@ -27,6 +27,8 @@ import {
   calculateDayScore,
   isHabitDone,
   getEatProgress,
+  getEffectiveStepsGoal,
+  getPauseForDate,
   getFineStepsForUserOnDate,
   computeAutoCorrelations,
   DEFAULT_GOALS,
@@ -36,6 +38,7 @@ import UserAvatar from './UserAvatar';
 function getHeatmapCellStyle(
   score,
   isRestDay,
+  isPausedDay,
   mode,
   isFuture,
   myChartColor,
@@ -44,6 +47,12 @@ function getHeatmapCellStyle(
   if (isFuture) {
     return {
       className: 'bg-transparent border border-dashed border-[#E6DFD3]',
+      style: undefined,
+    };
+  }
+  if (isPausedDay) {
+    return {
+      className: 'bg-[#E4ECF4] border border-[#B8CCE0]',
       style: undefined,
     };
   }
@@ -115,7 +124,7 @@ function getDayHabitSummary(habitId, log, goals, fineSteps = 0) {
   }
   if (habitId === 'steps') {
     const count = log.steps?.count || 0;
-    const goal = (goals?.stepsGoal || 10000) + fineSteps;
+    const goal = getEffectiveStepsGoal(goals, log, fineSteps);
     const done = count >= goal;
     return {
       done,
@@ -155,6 +164,7 @@ export default function WeeklyView({
   partnerCustomHabits,
   fines = [],
   flashChallenges = [],
+  repairs = [],
   betJar = [],
   weeklyBet = '',
   weeklyBetAcceptedBy = [],
@@ -195,6 +205,8 @@ export default function WeeklyView({
   const last30Keys = useMemo(() => getLastNDaysKeys(todayKey, 30), [todayKey]);
   const myGoals = myProfile?.goals || DEFAULT_GOALS;
   const partnerGoals = partnerProfile?.goals || DEFAULT_GOALS;
+  const myPausePeriods = myProfile?.pausePeriods || [];
+  const partnerPausePeriods = partnerProfile?.pausePeriods || [];
 
   const { myChartColor, partnerChartColor } = useMemo(
     () =>
@@ -229,11 +241,16 @@ export default function WeeklyView({
             myScore: 0,
             myCompleted: 0,
             myRest: false,
+            myPaused: null,
             partnerScore: 0,
             partnerCompleted: 0,
             partnerRest: false,
+            partnerPaused: null,
           };
         }
+        const myPause = getPauseForDate(myPausePeriods, d.key);
+        const partnerPause = getPauseForDate(partnerPausePeriods, d.key);
+
         const myRes = calculateDayScore(myLogs[d.key], myCustomHabits, myGoals, {
           allLogs: myLogs,
           dateKey: d.key,
@@ -242,6 +259,8 @@ export default function WeeklyView({
           partnerLog: partnerLogs[d.key],
           partnerGoals,
           flashChallenges,
+          repairs,
+          pauseInfo: myPause,
         });
         const partnerRes = partnerProfile
           ? calculateDayScore(
@@ -256,17 +275,27 @@ export default function WeeklyView({
                 partnerLog: myLogs[d.key],
                 partnerGoals: myGoals,
                 flashChallenges,
+                repairs,
+                pauseInfo: partnerPause,
               }
             )
-          : { score: 0, completed: 0, total: 5, isRestDay: false };
+          : {
+              score: 0,
+              completed: 0,
+              total: 5,
+              isRestDay: false,
+              isPausedDay: false,
+            };
         return {
           ...d,
           myScore: myRes.score,
           myCompleted: myRes.completed,
           myRest: myRes.isRestDay,
+          myPaused: myPause,
           partnerScore: partnerRes.score,
           partnerCompleted: partnerRes.completed,
           partnerRest: partnerRes.isRestDay,
+          partnerPaused: partnerPause,
         };
       }),
     [
@@ -279,6 +308,9 @@ export default function WeeklyView({
       partnerGoals,
       fines,
       flashChallenges,
+      repairs,
+      myPausePeriods,
+      partnerPausePeriods,
       myUid,
       partnerUid,
       partnerProfile,
@@ -295,7 +327,15 @@ export default function WeeklyView({
     () => dailyData.filter((d) => !d.isFuture),
     [dailyData]
   );
-  const elapsedCount = elapsedDays.length || 1;
+
+  const myNonPausedDays = useMemo(
+    () => elapsedDays.filter((d) => !d.myPaused),
+    [elapsedDays]
+  );
+  const partnerNonPausedDays = useMemo(
+    () => elapsedDays.filter((d) => !d.partnerPaused),
+    [elapsedDays]
+  );
 
   const myTotal = elapsedDays.reduce((acc, d) => acc + d.myCompleted, 0);
   const partnerTotal = elapsedDays.reduce(
@@ -303,12 +343,24 @@ export default function WeeklyView({
     0
   );
   const myAvg =
-    elapsedDays.reduce((acc, d) => acc + d.myScore, 0) / elapsedCount;
+    myNonPausedDays.length > 0
+      ? myNonPausedDays.reduce((acc, d) => acc + d.myScore, 0) /
+        myNonPausedDays.length
+      : null;
   const partnerAvg =
-    elapsedDays.reduce((acc, d) => acc + d.partnerScore, 0) / elapsedCount;
+    partnerNonPausedDays.length > 0
+      ? partnerNonPausedDays.reduce((acc, d) => acc + d.partnerScore, 0) /
+        partnerNonPausedDays.length
+      : null;
 
   const leaderText = !partnerProfile
     ? 'Enlaza tu cuenta con tu pareja en Perfil para activar el marcador.'
+    : myAvg === null && partnerAvg === null
+    ? 'Los dos estáis en modo pausa esta semana ⏸️'
+    : myAvg === null
+    ? `Estás en modo pausa ⏸️ · ${partnerProfile.firstName}: ${partnerAvg.toFixed(1)}`
+    : partnerAvg === null
+    ? `${partnerProfile.firstName} está en pausa ⏸️ · Tu media: ${myAvg.toFixed(1)}`
     : myAvg > partnerAvg + 0.05
     ? `Vas ganando esta semana (media ${myAvg.toFixed(1)} vs ${partnerAvg.toFixed(1)})`
     : partnerAvg > myAvg + 0.05
@@ -321,13 +373,18 @@ export default function WeeklyView({
 
   const monthStats = useMemo(() => {
     let myScoreSum = 0;
+    let myCountableDays = 0;
     let myHabitsSum = 0;
     let myActiveDays = 0;
     let partnerScoreSum = 0;
+    let partnerCountableDays = 0;
     let partnerHabitsSum = 0;
     let partnerActiveDays = 0;
 
     for (const k of last30Keys) {
+      const myPause = getPauseForDate(myPausePeriods, k);
+      const partnerPause = getPauseForDate(partnerPausePeriods, k);
+
       const myRes = calculateDayScore(myLogs[k], myCustomHabits, myGoals, {
         allLogs: myLogs,
         dateKey: k,
@@ -336,10 +393,15 @@ export default function WeeklyView({
         partnerLog: partnerLogs[k],
         partnerGoals,
         flashChallenges,
+        repairs,
+        pauseInfo: myPause,
       });
-      myScoreSum += myRes.score;
+      if (!myPause) {
+        myScoreSum += myRes.score;
+        myCountableDays += 1;
+      }
       myHabitsSum += myRes.completed;
-      if (myRes.score > 0 || myRes.isRestDay) myActiveDays += 1;
+      if (!myPause && (myRes.score > 0 || myRes.isRestDay)) myActiveDays += 1;
 
       if (partnerProfile) {
         const pRes = calculateDayScore(
@@ -354,19 +416,27 @@ export default function WeeklyView({
             partnerLog: myLogs[k],
             partnerGoals: myGoals,
             flashChallenges,
+            repairs,
+            pauseInfo: partnerPause,
           }
         );
-        partnerScoreSum += pRes.score;
+        if (!partnerPause) {
+          partnerScoreSum += pRes.score;
+          partnerCountableDays += 1;
+        }
         partnerHabitsSum += pRes.completed;
-        if (pRes.score > 0 || pRes.isRestDay) partnerActiveDays += 1;
+        if (!partnerPause && (pRes.score > 0 || pRes.isRestDay)) {
+          partnerActiveDays += 1;
+        }
       }
     }
 
     return {
-      myMonthAvg: myScoreSum / last30Keys.length,
+      myMonthAvg: myCountableDays > 0 ? myScoreSum / myCountableDays : null,
       myHabitsSum,
       myActiveDays,
-      partnerMonthAvg: partnerScoreSum / last30Keys.length,
+      partnerMonthAvg:
+        partnerCountableDays > 0 ? partnerScoreSum / partnerCountableDays : null,
       partnerHabitsSum,
       partnerActiveDays,
     };
@@ -380,6 +450,9 @@ export default function WeeklyView({
     partnerGoals,
     fines,
     flashChallenges,
+    repairs,
+    myPausePeriods,
+    partnerPausePeriods,
     myUid,
     partnerUid,
     partnerProfile,
@@ -387,6 +460,8 @@ export default function WeeklyView({
 
   const monthLeaderText = !partnerProfile
     ? 'Resumen de tus últimos 30 días de constancia.'
+    : monthStats.myMonthAvg === null || monthStats.partnerMonthAvg === null
+    ? 'Resumen de vuestros últimos 30 días.'
     : monthStats.myMonthAvg > monthStats.partnerMonthAvg + 0.05
     ? `Lideras el mes (media ${monthStats.myMonthAvg.toFixed(1)} vs ${monthStats.partnerMonthAvg.toFixed(1)})`
     : monthStats.partnerMonthAvg > monthStats.myMonthAvg + 0.05
@@ -425,7 +500,17 @@ export default function WeeklyView({
   const heatmapCells = useMemo(
     () =>
       getMonthlyHeatmapGrid(todayKey, 5).map((cell) => {
-        if (cell.isFuture) return { ...cell, score: 0, isRestDay: false };
+        if (cell.isFuture) {
+          return {
+            ...cell,
+            score: 0,
+            isRestDay: false,
+            isPausedDay: false,
+          };
+        }
+        const myPause = getPauseForDate(myPausePeriods, cell.key);
+        const partnerPause = getPauseForDate(partnerPausePeriods, cell.key);
+
         const myRes = calculateDayScore(myLogs[cell.key], myCustomHabits, myGoals, {
           allLogs: myLogs,
           dateKey: cell.key,
@@ -434,6 +519,8 @@ export default function WeeklyView({
           partnerLog: partnerLogs[cell.key],
           partnerGoals,
           flashChallenges,
+          repairs,
+          pauseInfo: myPause,
         });
         const partnerRes = partnerProfile
           ? calculateDayScore(
@@ -448,32 +535,46 @@ export default function WeeklyView({
                 partnerLog: myLogs[cell.key],
                 partnerGoals: myGoals,
                 flashChallenges,
+                repairs,
+                pauseInfo: partnerPause,
               }
             )
-          : { score: 0, completed: 0, isRestDay: false };
+          : {
+              score: 0,
+              completed: 0,
+              isRestDay: false,
+              isPausedDay: false,
+            };
 
         let score = myRes.score;
         let isRestDay = myRes.isRestDay;
+        let isPausedDay = Boolean(myPause);
+
         if (heatmapMode === 'partner') {
           score = partnerRes.score;
           isRestDay = partnerRes.isRestDay;
+          isPausedDay = Boolean(partnerPause);
         } else if (heatmapMode === 'both') {
           score = partnerProfile
             ? Math.min(myRes.score, partnerRes.score)
             : myRes.score;
           isRestDay = myRes.isRestDay && partnerRes.isRestDay;
+          isPausedDay = Boolean(myPause && partnerPause);
         }
 
         return {
           ...cell,
           score,
           isRestDay,
+          isPausedDay,
           myScore: myRes.score,
           myRest: myRes.isRestDay,
+          myPause,
           myNote: myLogs[cell.key]?.note || '',
           myPeriod: Boolean(myLogs[cell.key]?.period),
           partnerScore: partnerRes.score,
           partnerRest: partnerRes.isRestDay,
+          partnerPause,
           partnerNote: partnerLogs[cell.key]?.note || '',
           partnerPeriod: Boolean(partnerLogs[cell.key]?.period),
         };
@@ -488,6 +589,9 @@ export default function WeeklyView({
       partnerGoals,
       fines,
       flashChallenges,
+      repairs,
+      myPausePeriods,
+      partnerPausePeriods,
       myUid,
       partnerUid,
       partnerProfile,
@@ -874,9 +978,13 @@ export default function WeeklyView({
                         style={{
                           height: d.isFuture
                             ? '10%'
+                            : d.myPaused
+                            ? '35%'
                             : `${Math.max(8, (d.myScore / 10) * 100)}%`,
                           backgroundColor: d.isFuture
                             ? '#EFEAE0'
+                            : d.myPaused
+                            ? '#B7CEE4'
                             : d.myRest
                             ? '#EAD07A'
                             : myChartColor.bar,
@@ -888,9 +996,13 @@ export default function WeeklyView({
                           style={{
                             height: d.isFuture
                               ? '10%'
+                              : d.partnerPaused
+                              ? '35%'
                               : `${Math.max(8, (d.partnerScore / 10) * 100)}%`,
                             backgroundColor: d.isFuture
                               ? '#EFEAE0'
+                              : d.partnerPaused
+                              ? '#B7CEE4'
                               : d.partnerRest
                               ? '#EAD07A'
                               : partnerChartColor.bar,
@@ -928,7 +1040,9 @@ export default function WeeklyView({
                     <p className="text-[11px] text-[#5E5951] font-semibold">
                       Tú:{' '}
                       <strong>
-                        {selectedBarDay.myRest
+                        {selectedBarDay.myPaused
+                          ? `Pausa (${selectedBarDay.myPaused.reason}) ⏸️`
+                          : selectedBarDay.myRest
                           ? 'Día libre 🏖️'
                           : `${selectedBarDay.myScore.toFixed(1)}/10`}
                       </strong>
@@ -937,7 +1051,9 @@ export default function WeeklyView({
                           {' '}
                           · {partnerProfile.firstName}:{' '}
                           <strong>
-                            {selectedBarDay.partnerRest
+                            {selectedBarDay.partnerPaused
+                              ? `Pausa (${selectedBarDay.partnerPaused.reason}) ⏸️`
+                              : selectedBarDay.partnerRest
                               ? 'Día libre 🏖️'
                               : `${selectedBarDay.partnerScore.toFixed(1)}/10`}
                           </strong>
@@ -1042,7 +1158,7 @@ export default function WeeklyView({
             )}
           </div>
 
-          {/* 4. Recuadro negro: Marcador del pique de esta semana (debajo de Evolución de esta semana) */}
+          {/* 4. Recuadro negro: Marcador del pique de esta semana */}
           <div className="bg-[#1F201D] text-white rounded-[30px] p-5 shadow-lg">
             <div className="flex items-center justify-between mb-3">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#C7C2B8] flex items-center gap-1.5">
@@ -1062,9 +1178,13 @@ export default function WeeklyView({
                     {myProfile?.firstName || 'Tú'}
                   </p>
                 </div>
-                <p className="text-2xl font-extrabold mt-1">{myAvg.toFixed(1)}</p>
+                <p className="text-2xl font-extrabold mt-1">
+                  {myAvg !== null ? myAvg.toFixed(1) : '⏸️'}
+                </p>
                 <p className="text-[11px] text-[#B8B2A7]">
-                  media · {myTotal} hábitos
+                  {myAvg !== null
+                    ? `media · ${myTotal} hábitos`
+                    : 'En modo pausa'}
                 </p>
               </div>
               <div className="bg-white/10 rounded-2xl p-3.5">
@@ -1080,12 +1200,18 @@ export default function WeeklyView({
                   </p>
                 </div>
                 <p className="text-2xl font-extrabold mt-1">
-                  {partnerProfile ? partnerAvg.toFixed(1) : '—'}
+                  {!partnerProfile
+                    ? '—'
+                    : partnerAvg !== null
+                    ? partnerAvg.toFixed(1)
+                    : '⏸️'}
                 </p>
                 <p className="text-[11px] text-[#B8B2A7]">
-                  {partnerProfile
+                  {!partnerProfile
+                    ? 'Sin enlazar'
+                    : partnerAvg !== null
                     ? `media · ${partnerTotal} hábitos`
-                    : 'Sin enlazar'}
+                    : 'En modo pausa'}
                 </p>
               </div>
             </div>
@@ -1119,7 +1245,9 @@ export default function WeeklyView({
                   </p>
                 </div>
                 <p className="text-2xl font-extrabold mt-1">
-                  {monthStats.myMonthAvg.toFixed(1)}
+                  {monthStats.myMonthAvg !== null
+                    ? monthStats.myMonthAvg.toFixed(1)
+                    : '⏸️'}
                 </p>
                 <p className="text-[11px] text-[#B8B2A7]">
                   {monthStats.myHabitsSum} hábitos · {monthStats.myActiveDays}d activos
@@ -1138,7 +1266,11 @@ export default function WeeklyView({
                   </p>
                 </div>
                 <p className="text-2xl font-extrabold mt-1">
-                  {partnerProfile ? monthStats.partnerMonthAvg.toFixed(1) : '—'}
+                  {!partnerProfile
+                    ? '—'
+                    : monthStats.partnerMonthAvg !== null
+                    ? monthStats.partnerMonthAvg.toFixed(1)
+                    : '⏸️'}
                 </p>
                 <p className="text-[11px] text-[#B8B2A7]">
                   {partnerProfile
@@ -1211,6 +1343,7 @@ export default function WeeklyView({
                 const cellLook = getHeatmapCellStyle(
                   cell.score,
                   cell.isRestDay,
+                  cell.isPausedDay,
                   heatmapMode,
                   cell.isFuture,
                   myChartColor,
@@ -1228,7 +1361,7 @@ export default function WeeklyView({
                     } ${
                       cell.isFuture
                         ? 'text-[#CFC8BC]'
-                        : cell.score >= 7 && !cell.isRestDay
+                        : cell.score >= 7 && !cell.isRestDay && !cell.isPausedDay
                         ? 'text-white'
                         : 'text-[#524E47]'
                     }`}
@@ -1255,7 +1388,9 @@ export default function WeeklyView({
                   <span className="text-[#5E5951] font-semibold">
                     Tú:{' '}
                     <strong>
-                      {selectedCell.myRest
+                      {selectedCell.myPause
+                        ? `Pausa (${selectedCell.myPause.reason}) ⏸️`
+                        : selectedCell.myRest
                         ? 'Libre 🏖️'
                         : `${selectedCell.myScore.toFixed(1)}`}
                     </strong>
@@ -1264,7 +1399,9 @@ export default function WeeklyView({
                         {' '}
                         · {partnerProfile.firstName}:{' '}
                         <strong>
-                          {selectedCell.partnerRest
+                          {selectedCell.partnerPause
+                            ? `Pausa (${selectedCell.partnerPause.reason}) ⏸️`
+                            : selectedCell.partnerRest
                             ? 'Libre 🏖️'
                             : `${selectedCell.partnerScore.toFixed(1)}`}
                         </strong>
@@ -1286,7 +1423,7 @@ export default function WeeklyView({
             )}
 
             <div className="flex items-center justify-between mt-3 text-[10px] font-semibold text-[#8C877E]">
-              <span>Punto rosa = regla · Punto abajo = nota</span>
+              <span>Azul = pausa · Rosa = regla · Abajo = nota</span>
               <div className="flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded bg-[#F3EFE8]" />
                 {activeLegendShades.slice(1).map((hex, i) => (
