@@ -474,10 +474,24 @@ export function getHabitWeeklyTarget(habit, goals = DEFAULT_GOALS) {
   return DEFAULT_WEEKLY_FREQ[id] || 7;
 }
 
-export function getFineStepsForUserOnDate(fines = [], uid, dateKey) {
+export function getFineStepsForUserOnDate(
+  fines = [],
+  uid,
+  dateKey,
+  currentTodayKey = getTodayKey()
+) {
   if (!uid || !dateKey || !fines?.length) return 0;
   return fines
-    .filter((f) => f.targetUid === uid && f.date === dateKey)
+    .filter((f) => {
+      if (f.targetUid !== uid || !f.date) return false;
+      if (dateKey === currentTodayKey) {
+        return f.date === dateKey || f.date > currentTodayKey;
+      }
+      if (dateKey > currentTodayKey) {
+        return false;
+      }
+      return f.date === dateKey;
+    })
     .reduce((acc, f) => acc + (Number(f.steps) || 0), 0);
 }
 
