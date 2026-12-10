@@ -11,6 +11,7 @@ import {
   Sparkles,
   Lock,
   CheckCircle2,
+  X,
 } from 'lucide-react';
 import {
   getWeekKeysForDate,
@@ -26,7 +27,6 @@ import {
   calculateDayScore,
   isHabitDone,
   getEatProgress,
-  getHabitWeeklyTarget,
   getFineStepsForUserOnDate,
   computeAutoCorrelations,
   DEFAULT_GOALS,
@@ -95,6 +95,55 @@ function formatSmartNumber(n) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+function getDayHabitSummary(habitId, log, goals, fineSteps = 0) {
+  if (!log) return { done: false, text: 'pendiente' };
+  if (habitId === 'eat') {
+    const prog = getEatProgress(log);
+    return {
+      done: prog.isComplete,
+      text: `${prog.count}/${prog.total}${prog.isComplete ? ' ✓' : ''}`,
+    };
+  }
+  if (habitId === 'sport') {
+    if (log.sport?.done) {
+      return {
+        done: true,
+        text: log.sport.type ? `${log.sport.type} ✓` : 'hecho ✓',
+      };
+    }
+    return { done: false, text: 'pendiente' };
+  }
+  if (habitId === 'steps') {
+    const count = log.steps?.count || 0;
+    const goal = (goals?.stepsGoal || 10000) + fineSteps;
+    const done = count >= goal;
+    return {
+      done,
+      text:
+        count > 0
+          ? `${count.toLocaleString('es-ES')}${done ? ' ✓' : ''}`
+          : '0 pasos',
+    };
+  }
+  if (habitId === 'screen') {
+    if (log.screen?.done) return { done: true, text: 'cumplido ✓' };
+    if (log.screen?.hours) return { done: false, text: `${log.screen.hours}h` };
+    return { done: false, text: 'pendiente' };
+  }
+  if (habitId === 'sleep') {
+    const done = Boolean(log.sleep?.done);
+    if (log.sleep?.hours) {
+      return { done, text: `${log.sleep.hours}h${done ? ' ✓' : ''}` };
+    }
+    if (log.sleep?.checkedInAt) {
+      return { done, text: `${log.sleep.checkedInAt}${done ? ' ✓' : ''}` };
+    }
+    return { done, text: done ? 'cumplido ✓' : 'pendiente' };
+  }
+  const done = Boolean(log.custom?.[habitId]);
+  return { done, text: done ? 'hecho ✓' : 'pendiente' };
+}
+
 export default function WeeklyView({
   myProfile,
   partnerProfile,
@@ -118,8 +167,9 @@ export default function WeeklyView({
   onOpenWrapped,
 }) {
   const [viewMode, setViewMode] = useState('week');
-  const [showHabitsBreakdown, setShowHabitsBreakdown] = useState(false);
+  const [showMonthHabitsBreakdown, setShowMonthHabitsBreakdown] = useState(false);
   const [showPendingChallenges, setShowPendingChallenges] = useState(false);
+  const [selectedBarKey, setSelectedBarKey] = useState(null);
 
   const [editingBet, setEditingBet] = useState(false);
   const [betDraft, setBetDraft] = useState(weeklyBet || '');
@@ -233,6 +283,12 @@ export default function WeeklyView({
       partnerUid,
       partnerProfile,
     ]
+  );
+
+  const selectedBarDay = useMemo(
+    () =>
+      dailyData.find((d) => d.key === selectedBarKey && !d.isFuture) || null,
+    [dailyData, selectedBarKey]
   );
 
   const elapsedDays = useMemo(
@@ -446,6 +502,11 @@ export default function WeeklyView({
       : heatmapMode === 'both'
       ? ['#E9E4D8', '#D3DFD0', '#9DC097', '#5B7A56']
       : myChartColor.heatmap;
+
+  const sharedCustomHabits = useMemo(
+    () => myCustomHabits.filter((h) => h.shared),
+    [myCustomHabits]
+  );
 
   return (
     <div className="space-y-4 pb-28">
@@ -717,7 +778,7 @@ export default function WeeklyView({
             </div>
           )}
 
-          {/* 3. Gráfica de evolución de esta semana (Lunes a Domingo) + Selector de color */}
+          {/* 3. Gráfica de evolución de esta semana (Lunes a Domingo) + Detalle al pulsar las barritas */}
           <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC]">
             <div className="flex items-start justify-between gap-2 mb-3">
               <div>
@@ -786,68 +847,199 @@ export default function WeeklyView({
               </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-2 items-end h-36 pt-2">
-              {dailyData.map((d) => (
-                <div
-                  key={d.key}
-                  className="flex flex-col items-center h-full justify-end"
-                >
-                  <div className="w-full flex items-end justify-center gap-1 h-24">
-                    <div
-                      className="w-2.5 rounded-full transition-all duration-500"
-                      style={{
-                        height: d.isFuture
-                          ? '10%'
-                          : `${Math.max(8, (d.myScore / 10) * 100)}%`,
-                        backgroundColor: d.isFuture
-                          ? '#EFEAE0'
-                          : d.myRest
-                          ? '#EAD07A'
-                          : myChartColor.bar,
-                      }}
-                      title={
-                        d.isFuture
-                          ? `${d.label}: pendiente`
-                          : `Tú: ${d.myRest ? 'Día libre' : d.myScore}`
-                      }
-                    />
-                    {partnerProfile && (
+            <div className="grid grid-cols-7 gap-1.5 items-end h-36 pt-2">
+              {dailyData.map((d) => {
+                const isSelected = selectedBarDay?.key === d.key;
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    disabled={d.isFuture}
+                    onClick={() =>
+                      setSelectedBarKey((prev) =>
+                        prev === d.key ? null : d.key
+                      )
+                    }
+                    className={`flex flex-col items-center h-full justify-end rounded-2xl py-1.5 transition-all ${
+                      d.isFuture
+                        ? 'cursor-default'
+                        : isSelected
+                        ? 'bg-[#FAF7F2] ring-1 ring-[#1F201D]/25'
+                        : 'hover:bg-[#FAF7F2]/70 active:scale-95'
+                    }`}
+                  >
+                    <div className="w-full flex items-end justify-center gap-1 h-24">
                       <div
                         className="w-2.5 rounded-full transition-all duration-500"
                         style={{
                           height: d.isFuture
                             ? '10%'
-                            : `${Math.max(8, (d.partnerScore / 10) * 100)}%`,
+                            : `${Math.max(8, (d.myScore / 10) * 100)}%`,
                           backgroundColor: d.isFuture
                             ? '#EFEAE0'
-                            : d.partnerRest
+                            : d.myRest
                             ? '#EAD07A'
-                            : partnerChartColor.bar,
+                            : myChartColor.bar,
                         }}
-                        title={
-                          d.isFuture
-                            ? `${d.label}: pendiente`
-                            : `${partnerProfile.firstName}: ${
-                                d.partnerRest ? 'Día libre' : d.partnerScore
-                              }`
-                        }
                       />
-                    )}
-                  </div>
-                  <span
-                    className={`text-[11px] mt-2 font-semibold ${
-                      d.isToday
-                        ? 'text-[#1F201D] font-extrabold'
-                        : d.isFuture
-                        ? 'text-[#C5BEB2]'
-                        : 'text-[#8C877E]'
-                    }`}
-                  >
-                    {d.label}
-                  </span>
-                </div>
-              ))}
+                      {partnerProfile && (
+                        <div
+                          className="w-2.5 rounded-full transition-all duration-500"
+                          style={{
+                            height: d.isFuture
+                              ? '10%'
+                              : `${Math.max(8, (d.partnerScore / 10) * 100)}%`,
+                            backgroundColor: d.isFuture
+                              ? '#EFEAE0'
+                              : d.partnerRest
+                              ? '#EAD07A'
+                              : partnerChartColor.bar,
+                          }}
+                        />
+                      )}
+                    </div>
+                    <span
+                      className={`text-[11px] mt-2 font-semibold ${
+                        isSelected || d.isToday
+                          ? 'text-[#1F201D] font-extrabold'
+                          : d.isFuture
+                          ? 'text-[#C5BEB2]'
+                          : 'text-[#8C877E]'
+                      }`}
+                    >
+                      {d.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+
+            {!selectedBarDay ? (
+              <p className="text-[10px] font-semibold text-[#8C877E] text-center mt-2">
+                Pulsa en las barritas de un día para ver el cumplimiento por hábitos
+              </p>
+            ) : (
+              <div className="mt-3 pt-3 border-t border-[#F0EAE0] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#1F201D] capitalize">
+                      {formatShortDate(selectedBarDay.key)}
+                    </p>
+                    <p className="text-[11px] text-[#5E5951] font-semibold">
+                      Tú:{' '}
+                      <strong>
+                        {selectedBarDay.myRest
+                          ? 'Día libre 🏖️'
+                          : `${selectedBarDay.myScore.toFixed(1)}/10`}
+                      </strong>
+                      {partnerProfile && (
+                        <>
+                          {' '}
+                          · {partnerProfile.firstName}:{' '}
+                          <strong>
+                            {selectedBarDay.partnerRest
+                              ? 'Día libre 🏖️'
+                              : `${selectedBarDay.partnerScore.toFixed(1)}/10`}
+                          </strong>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBarKey(null)}
+                    className="w-7 h-7 rounded-full bg-[#FAF7F2] border border-[#EAE3D7] flex items-center justify-center text-[#6F6A61] shrink-0"
+                    aria-label="Cerrar detalle del día"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {[...CORE_HABITS, ...sharedCustomHabits].map((h) => {
+                    const mySum = getDayHabitSummary(
+                      h.id,
+                      myLogs[selectedBarDay.key],
+                      myGoals,
+                      h.id === 'steps'
+                        ? getFineStepsForUserOnDate(
+                            fines,
+                            myUid,
+                            selectedBarDay.key
+                          )
+                        : 0
+                    );
+                    const partnerSum = partnerProfile
+                      ? getDayHabitSummary(
+                          h.id,
+                          partnerLogs[selectedBarDay.key],
+                          partnerGoals,
+                          h.id === 'steps'
+                            ? getFineStepsForUserOnDate(
+                                fines,
+                                partnerUid,
+                                selectedBarDay.key
+                              )
+                            : 0
+                        )
+                      : null;
+
+                    return (
+                      <div
+                        key={h.id}
+                        className="flex items-center justify-between px-3 py-2 rounded-2xl"
+                        style={{ backgroundColor: h.bg || '#F6E6A8' }}
+                      >
+                        <div className="min-w-0 pr-2">
+                          <p className="text-xs font-extrabold text-[#1F201D] truncate">
+                            {h.title}
+                          </p>
+                          <p className="text-[11px] text-[#5B574F]">
+                            Tú: <strong>{mySum.text}</strong>
+                            {partnerProfile && partnerSum && (
+                              <>
+                                {' '}
+                                · {partnerProfile.firstName}:{' '}
+                                <strong>{partnerSum.text}</strong>
+                              </>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span
+                            title="Tú"
+                            className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold"
+                            style={{
+                              backgroundColor: mySum.done
+                                ? myChartColor.bar
+                                : 'rgba(255,255,255,0.65)',
+                              color: mySum.done ? '#1F201D' : '#9A948A',
+                            }}
+                          >
+                            {mySum.done ? '✓' : '·'}
+                          </span>
+                          {partnerProfile && partnerSum && (
+                            <span
+                              title={partnerProfile.firstName}
+                              className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold"
+                              style={{
+                                backgroundColor: partnerSum.done
+                                  ? partnerChartColor.bar
+                                  : 'rgba(255,255,255,0.65)',
+                                color: partnerSum.done ? '#1F201D' : '#9A948A',
+                              }}
+                            >
+                              {partnerSum.done ? '✓' : '·'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 4. Recuadro negro: Marcador del pique de esta semana (debajo de Evolución de esta semana) */}
@@ -897,120 +1089,6 @@ export default function WeeklyView({
                 </p>
               </div>
             </div>
-          </div>
-
-          {/* 5. Desplegable: Cumplimiento semanal por hábito */}
-          <div className="bg-white/90 rounded-[28px] border border-[#EDE7DC] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowHabitsBreakdown((prev) => !prev)}
-              className="w-full px-5 py-4 flex items-center justify-between text-left active:bg-[#FAF7F2] transition-colors"
-            >
-              <div>
-                <h3 className="text-sm font-extrabold text-[#1F201D]">
-                  Cumplimiento por hábitos
-                </h3>
-                <p className="text-[11px] text-[#8C877E] mt-0.5">
-                  {showHabitsBreakdown
-                    ? 'Ocultar desglose semanal'
-                    : 'Pulsa para ver el detalle de los 5 hábitos'}
-                </p>
-              </div>
-              <div className="w-8 h-8 rounded-full bg-[#FAF7F2] border border-[#EAE3D7] flex items-center justify-center text-[#1F201D] shrink-0">
-                {showHabitsBreakdown ? (
-                  <ChevronUp className="w-4 h-4" />
-                ) : (
-                  <ChevronDown className="w-4 h-4" />
-                )}
-              </div>
-            </button>
-
-            {showHabitsBreakdown && (
-              <div className="px-5 pb-5 space-y-2.5 border-t border-[#F0EAE0] pt-3.5">
-                {CORE_HABITS.map((h) => {
-                  const myTarget = getHabitWeeklyTarget(h, myGoals);
-                  const partnerTarget = getHabitWeeklyTarget(h, partnerGoals);
-
-                  let mine = 0;
-                  let theirs = 0;
-
-                  if (h.id === 'eat') {
-                    mine = elapsedDays.reduce(
-                      (acc, d) => acc + getEatProgress(myLogs[d.key]).ratio,
-                      0
-                    );
-                    theirs = partnerProfile
-                      ? elapsedDays.reduce(
-                          (acc, d) =>
-                            acc + getEatProgress(partnerLogs[d.key]).ratio,
-                          0
-                        )
-                      : 0;
-                  } else {
-                    mine = elapsedDays.filter((d) =>
-                      isHabitDone(
-                        h.id,
-                        myLogs[d.key],
-                        myGoals,
-                        h.id === 'steps'
-                          ? getFineStepsForUserOnDate(fines, myUid, d.key)
-                          : 0
-                      )
-                    ).length;
-                    theirs = partnerProfile
-                      ? elapsedDays.filter((d) =>
-                          isHabitDone(
-                            h.id,
-                            partnerLogs[d.key],
-                            partnerGoals,
-                            h.id === 'steps'
-                              ? getFineStepsForUserOnDate(fines, partnerUid, d.key)
-                              : 0
-                          )
-                        ).length
-                      : 0;
-                  }
-
-                  const myLabel = `${formatSmartNumber(mine)}/${myTarget}`;
-                  const theirLabel = `${formatSmartNumber(theirs)}/${partnerTarget}`;
-                  const myRatio = mine / myTarget;
-                  const theirRatio = theirs / partnerTarget;
-
-                  return (
-                    <div
-                      key={h.id}
-                      className="flex items-center justify-between p-3 rounded-2xl"
-                      style={{ backgroundColor: h.bg }}
-                    >
-                      <div>
-                        <p className="text-xs font-extrabold text-[#1F201D]">
-                          {h.title}
-                        </p>
-                        <p className="text-[11px] text-[#5B574F]">
-                          Tú: <strong>{myLabel}</strong>
-                          {partnerProfile && (
-                            <>
-                              {' '}
-                              · {partnerProfile.firstName}:{' '}
-                              <strong>{theirLabel}</strong>
-                            </>
-                          )}
-                        </p>
-                      </div>
-                      {partnerProfile && (
-                        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/75 text-[#1F201D]">
-                          {myRatio > theirRatio + 0.01
-                            ? 'Ganas tú'
-                            : theirRatio > myRatio + 0.01
-                            ? `Gana ${partnerProfile.firstName}`
-                            : 'Empate'}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </>
       )}
@@ -1245,7 +1323,7 @@ export default function WeeklyView({
           <div className="bg-white/90 rounded-[28px] border border-[#EDE7DC] overflow-hidden">
             <button
               type="button"
-              onClick={() => setShowHabitsBreakdown((prev) => !prev)}
+              onClick={() => setShowMonthHabitsBreakdown((prev) => !prev)}
               className="w-full px-5 py-4 flex items-center justify-between text-left active:bg-[#FAF7F2] transition-colors"
             >
               <div>
@@ -1253,13 +1331,13 @@ export default function WeeklyView({
                   Cumplimiento mensual por hábitos
                 </h3>
                 <p className="text-[11px] text-[#8C877E] mt-0.5">
-                  {showHabitsBreakdown
+                  {showMonthHabitsBreakdown
                     ? 'Ocultar desglose de los últimos 30 días'
                     : 'Pulsa para ver el total por hábito (30 días)'}
                 </p>
               </div>
               <div className="w-8 h-8 rounded-full bg-[#FAF7F2] border border-[#EAE3D7] flex items-center justify-center text-[#1F201D] shrink-0">
-                {showHabitsBreakdown ? (
+                {showMonthHabitsBreakdown ? (
                   <ChevronUp className="w-4 h-4" />
                 ) : (
                   <ChevronDown className="w-4 h-4" />
@@ -1267,7 +1345,7 @@ export default function WeeklyView({
               </div>
             </button>
 
-            {showHabitsBreakdown && (
+            {showMonthHabitsBreakdown && (
               <div className="px-5 pb-5 space-y-2.5 border-t border-[#F0EAE0] pt-3.5">
                 {CORE_HABITS.map((h) => {
                   let mine = 0;
