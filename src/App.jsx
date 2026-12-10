@@ -1456,14 +1456,8 @@ export default function App() {
 
     const level = action === 'fine2' ? 2 : 1;
     const fineSteps = level === 2 ? 3000 : 1500;
-    const currentTodayKey = getTodayKey();
-    const isSlipFromToday = !notif.dateKey || notif.dateKey === currentTodayKey;
-    const isBefore18 = new Date().getHours() < 18;
-    const appliesToday = isBefore18 && isSlipFromToday;
-    const targetDate = appliesToday
-      ? currentTodayKey
-      : getTomorrowKey(currentTodayKey);
-    const whenLabel = appliesToday ? 'hoy' : 'mañana';
+    const targetDate = getTodayKey();
+    const whenLabel = 'hoy';
 
     await updateDoc(doc(db, 'couples', couple.id, 'notifications', notif.id), {
       resolution: {

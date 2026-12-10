@@ -1475,7 +1475,7 @@ export function RecoveryPromptModal({
 export function RepairHabitModal({ slipNotif, onConfirmRepair, onClose }) {
   const [selectedPreset, setSelectedPreset] = useState(REPAIR_HABIT_PRESETS[0]);
   const [customHabit, setCustomHabit] = useState('');
-  const defaultWhen = new Date().getHours() < 18 ? 'today' : 'tomorrow';
+  const defaultWhen = 'today';
   const [when, setWhen] = useState(defaultWhen);
 
   if (!slipNotif) return null;
