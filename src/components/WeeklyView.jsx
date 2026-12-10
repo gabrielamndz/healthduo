@@ -27,6 +27,9 @@ import {
   calculateDayScore,
   isHabitDone,
   getEatProgress,
+  getStepsProgress,
+  getSleepProgress,
+  formatSleepDuration,
   getEffectiveStepsGoal,
   getPauseForDate,
   getFineStepsForUserOnDate,
@@ -123,15 +126,14 @@ function getDayHabitSummary(habitId, log, goals, fineSteps = 0) {
     return { done: false, text: 'pendiente' };
   }
   if (habitId === 'steps') {
-    const count = log.steps?.count || 0;
-    const goal = getEffectiveStepsGoal(goals, log, fineSteps);
-    const done = count >= goal;
+    const prog = getStepsProgress(log, goals, fineSteps);
     return {
-      done,
-      text:
-        count > 0
-          ? `${count.toLocaleString('es-ES')}${done ? ' ✓' : ''}`
-          : '0 pasos',
+      done: prog.isComplete,
+      text: prog.isComplete
+        ? `${prog.count.toLocaleString('es-ES')} ✓`
+        : prog.count > 0
+        ? `${prog.count.toLocaleString('es-ES')} (${prog.percent}%)`
+        : '0 pasos',
     };
   }
   if (habitId === 'screen') {
@@ -140,14 +142,24 @@ function getDayHabitSummary(habitId, log, goals, fineSteps = 0) {
     return { done: false, text: 'pendiente' };
   }
   if (habitId === 'sleep') {
-    const done = Boolean(log.sleep?.done);
-    if (log.sleep?.hours) {
-      return { done, text: `${log.sleep.hours}h${done ? ' ✓' : ''}` };
+    const prog = getSleepProgress(log, goals);
+    if (log.sleep?.hours > 0) {
+      const dur = formatSleepDuration(log.sleep.hours);
+      return {
+        done: prog.isComplete,
+        text: prog.isComplete ? `${dur} ✓` : `${dur} (${prog.percent}%)`,
+      };
     }
     if (log.sleep?.checkedInAt) {
-      return { done, text: `${log.sleep.checkedInAt}${done ? ' ✓' : ''}` };
+      return {
+        done: prog.isComplete,
+        text: `${log.sleep.checkedInAt}${prog.isComplete ? ' ✓' : ''}`,
+      };
     }
-    return { done, text: done ? 'cumplido ✓' : 'pendiente' };
+    return {
+      done: prog.isComplete,
+      text: prog.isComplete ? 'cumplido ✓' : 'pendiente',
+    };
   }
   const done = Boolean(log.custom?.[habitId]);
   return { done, text: done ? 'hecho ✓' : 'pendiente' };

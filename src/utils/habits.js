@@ -310,6 +310,95 @@ export function getEffectiveStepsGoal(
   return adjustedBase + extraStepsFine;
 }
 
+export function getStepsProgress(
+  log,
+  goals = DEFAULT_GOALS,
+  extraStepsFine = 0
+) {
+  const goal = Math.max(1, getEffectiveStepsGoal(goals, log, extraStepsFine));
+  const count = Math.max(0, Number(log?.steps?.count) || 0);
+  const ratio = Math.min(1, Math.max(0, count / goal));
+  const percent = Math.round(ratio * 100);
+  const isComplete = count >= goal;
+  return {
+    count,
+    goal,
+    ratio,
+    percent,
+    isComplete,
+  };
+}
+
+export function hoursToHoursMinutes(decimalHours) {
+  if (
+    decimalHours === null ||
+    decimalHours === undefined ||
+    decimalHours === '' ||
+    Number.isNaN(Number(decimalHours))
+  ) {
+    return { hours: 0, minutes: 0, totalMinutes: 0 };
+  }
+  const totalMinutes = Math.max(0, Math.round(Number(decimalHours) * 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return { hours, minutes, totalMinutes };
+}
+
+export function formatSleepDuration(decimalHours) {
+  const { hours, minutes } = hoursToHoursMinutes(decimalHours);
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+}
+
+export function getSleepProgress(log, goals = DEFAULT_GOALS) {
+  const goalHours = Math.max(1, Number(goals?.sleepHoursGoal) || 8);
+  const sleep = log?.sleep;
+  if (!sleep) {
+    return {
+      hours: 0,
+      goalHours,
+      ratio: 0,
+      percent: 0,
+      isComplete: false,
+    };
+  }
+  const rawHours =
+    sleep.hours !== undefined && sleep.hours !== '' && sleep.hours !== null
+      ? Math.max(0, Number(sleep.hours) || 0)
+      : 0;
+
+  if (sleep.done) {
+    return {
+      hours: rawHours,
+      goalHours,
+      ratio: 1,
+      percent: 100,
+      isComplete: true,
+    };
+  }
+
+  if (rawHours > 0) {
+    const ratio = Math.min(1, Math.max(0, rawHours / goalHours));
+    const percent = Math.round(ratio * 100);
+    const isComplete = rawHours >= goalHours;
+    return {
+      hours: rawHours,
+      goalHours,
+      ratio,
+      percent,
+      isComplete,
+    };
+  }
+
+  return {
+    hours: 0,
+    goalHours,
+    ratio: 0,
+    percent: 0,
+    isComplete: false,
+  };
+}
+
 export function computeEatProgressFromMeals(rawMeals = {}) {
   const meals = {
     desayuno: Boolean(rawMeals.desayuno),
@@ -402,6 +491,12 @@ export function getHabitCompletionRatio(
   if (habitId === 'eat') {
     return getEatProgress(log).ratio;
   }
+  if (habitId === 'steps') {
+    return getStepsProgress(log, goals, extraStepsFine).ratio;
+  }
+  if (habitId === 'sleep') {
+    return getSleepProgress(log, goals).ratio;
+  }
   return isHabitDone(habitId, log, goals, extraStepsFine) ? 1 : 0;
 }
 
@@ -413,14 +508,11 @@ export function isHabitDone(habitId, log, goals = DEFAULT_GOALS, extraStepsFine 
     case 'sport':
       return Boolean(log.sport?.done);
     case 'steps':
-      return (
-        (log.steps?.count || 0) >=
-        getEffectiveStepsGoal(goals, log, extraStepsFine)
-      );
+      return getStepsProgress(log, goals, extraStepsFine).isComplete;
     case 'screen':
       return Boolean(log.screen?.done);
     case 'sleep':
-      return Boolean(log.sleep?.done);
+      return getSleepProgress(log, goals).isComplete;
     default:
       return Boolean(log.custom?.[habitId]);
   }
@@ -486,7 +578,10 @@ export function getPendingHabitsForDay(
     const done = isHabitDone(h.id, log, goals, fineSteps);
     if (done) continue;
 
-    if (h.id === 'sleep' && log?.sleep?.checkedInAt) {
+    if (
+      h.id === 'sleep' &&
+      (log?.sleep?.checkedInAt || (Number(log?.sleep?.hours) || 0) > 0)
+    ) {
       continue;
     }
 

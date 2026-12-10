@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   Check,
@@ -37,8 +37,12 @@ import {
   FLASH_CHALLENGE_PRESETS,
   CORE_HABITS,
   getEatProgress,
+  getStepsProgress,
+  getSleepProgress,
   getEffectiveStepsGoal,
   getHabitCompletionRatio,
+  hoursToHoursMinutes,
+  formatSleepDuration,
   isHabitDone,
   computeEatProgressFromMeals,
   isTimeBeforeOrEqualTarget,
@@ -606,7 +610,9 @@ export function StepsModal({
     setTimeout(() => setCopiedUrl(false), 2000);
   };
 
-  const pct = Math.min(100, Math.round(((Number(val) || 0) / totalGoal) * 100));
+  const numericVal = Math.max(0, Number(val) || 0);
+  const ratio = Math.min(1, numericVal / Math.max(1, totalGoal));
+  const pct = Math.round(ratio * 100);
 
   return (
     <ModalShell
@@ -618,7 +624,7 @@ export function StepsModal({
             }`
           : fineSteps > 0
           ? `Base ${effectiveBaseGoal.toLocaleString('es-ES')} + ${fineSteps.toLocaleString('es-ES')} por multa 🚩`
-          : 'Registra tus pasos o automatízalo con Apple Salud'
+          : 'Suma proporcionalmente a tu Health Score hasta el 100%'
       }
       bg="#DCE4EC"
       onClose={onClose}
@@ -639,9 +645,11 @@ export function StepsModal({
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
         <div className="flex items-end justify-between mb-2">
           <span className="text-3xl font-extrabold text-[#1F201D]">
-            {(Number(val) || 0).toLocaleString('es-ES')}
+            {numericVal.toLocaleString('es-ES')}
           </span>
-          <span className="text-xs font-bold text-[#4F6E8E]">{pct}%</span>
+          <span className="text-xs font-bold text-[#4F6E8E]">
+            {pct}% · {ratio.toFixed(2).replace('.', ',')} / 1,00
+          </span>
         </div>
         <div className="h-3 bg-[#EFEAE0] rounded-full overflow-hidden mb-4">
           <div
@@ -661,14 +669,14 @@ export function StepsModal({
         <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
-            onClick={() => setVal(String((Number(val) || 0) + 1000))}
+            onClick={() => setVal(String(numericVal + 1000))}
             className="py-2 rounded-xl bg-[#FAF7F2] border border-[#E6DFD3] text-xs font-bold"
           >
             +1.000
           </button>
           <button
             type="button"
-            onClick={() => setVal(String((Number(val) || 0) + 2500))}
+            onClick={() => setVal(String(numericVal + 2500))}
             className="py-2 rounded-xl bg-[#FAF7F2] border border-[#E6DFD3] text-xs font-bold"
           >
             +2.500
@@ -688,7 +696,7 @@ export function StepsModal({
         className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm flex items-center justify-center gap-2 mb-3"
       >
         <Footprints className="w-4 h-4" />
-        Guardar pasos
+        Guardar pasos ({pct}%)
       </button>
 
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC]">
@@ -823,13 +831,195 @@ export function ScreenModal({ log, goals, onSave, onClose }) {
   );
 }
 
+const WHEEL_HOURS = Array.from({ length: 15 }, (_, i) => i);
+const WHEEL_MINUTES = Array.from({ length: 60 }, (_, i) => i);
+const WHEEL_ITEM_H = 40;
+
+function SleepDurationWheel({ hours, minutes, onChange }) {
+  const hoursRef = useRef(null);
+  const minutesRef = useRef(null);
+  const lockHoursScrollRef = useRef(false);
+  const lockMinutesScrollRef = useRef(false);
+  const hoursTimerRef = useRef(null);
+  const minutesTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (hoursRef.current) {
+      lockHoursScrollRef.current = true;
+      hoursRef.current.scrollTo({
+        top: hours * WHEEL_ITEM_H,
+        behavior: 'smooth',
+      });
+      clearTimeout(hoursTimerRef.current);
+      hoursTimerRef.current = setTimeout(() => {
+        lockHoursScrollRef.current = false;
+      }, 260);
+    }
+  }, [hours]);
+
+  useEffect(() => {
+    if (minutesRef.current) {
+      lockMinutesScrollRef.current = true;
+      minutesRef.current.scrollTo({
+        top: minutes * WHEEL_ITEM_H,
+        behavior: 'smooth',
+      });
+      clearTimeout(minutesTimerRef.current);
+      minutesTimerRef.current = setTimeout(() => {
+        lockMinutesScrollRef.current = false;
+      }, 260);
+    }
+  }, [minutes]);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(hoursTimerRef.current);
+      clearTimeout(minutesTimerRef.current);
+    };
+  }, []);
+
+  const handleHoursScroll = () => {
+    if (lockHoursScrollRef.current || !hoursRef.current) return;
+    const idx = Math.round(hoursRef.current.scrollTop / WHEEL_ITEM_H);
+    const clamped = Math.max(0, Math.min(WHEEL_HOURS.length - 1, idx));
+    if (clamped !== hours) {
+      onChange(clamped, minutes);
+    }
+  };
+
+  const handleMinutesScroll = () => {
+    if (lockMinutesScrollRef.current || !minutesRef.current) return;
+    const idx = Math.round(minutesRef.current.scrollTop / WHEEL_ITEM_H);
+    const clamped = Math.max(0, Math.min(WHEEL_MINUTES.length - 1, idx));
+    if (clamped !== minutes) {
+      onChange(hours, clamped);
+    }
+  };
+
+  const handleSelectHourItem = (h) => {
+    onChange(h, minutes);
+    if (hoursRef.current) {
+      lockHoursScrollRef.current = true;
+      hoursRef.current.scrollTo({
+        top: h * WHEEL_ITEM_H,
+        behavior: 'smooth',
+      });
+      clearTimeout(hoursTimerRef.current);
+      hoursTimerRef.current = setTimeout(() => {
+        lockHoursScrollRef.current = false;
+      }, 260);
+    }
+  };
+
+  const handleSelectMinuteItem = (m) => {
+    onChange(hours, m);
+    if (minutesRef.current) {
+      lockMinutesScrollRef.current = true;
+      minutesRef.current.scrollTo({
+        top: m * WHEEL_ITEM_H,
+        behavior: 'smooth',
+      });
+      clearTimeout(minutesTimerRef.current);
+      minutesTimerRef.current = setTimeout(() => {
+        lockMinutesScrollRef.current = false;
+      }, 260);
+    }
+  };
+
+  return (
+    <div className="relative bg-[#FAF7F2] rounded-3xl border border-[#E6DFD3] overflow-hidden select-none">
+      <style>{`.hd-wheel::-webkit-scrollbar { display: none; }`}</style>
+
+      {/* Cabecera discreta de columnas */}
+      <div className="grid grid-cols-2 text-center pt-2 pb-1 border-b border-[#EFEAE0] text-[10px] font-extrabold uppercase tracking-wider text-[#8C877E]">
+        <span>Horas</span>
+        <span>Minutos</span>
+      </div>
+
+      <div className="relative h-[200px] grid grid-cols-2">
+        {/* Banda central estilo ruleta alarma iOS */}
+        <div className="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2 h-10 rounded-2xl bg-[#EDD5E2]/65 border border-[#D9B6C9] z-10" />
+
+        {/* Degradados superior e inferior */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-[#FAF7F2] via-[#FAF7F2]/80 to-transparent z-20" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#FAF7F2] via-[#FAF7F2]/80 to-transparent z-20" />
+
+        {/* Columna Horas */}
+        <div
+          ref={hoursRef}
+          onScroll={handleHoursScroll}
+          style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+          className="hd-wheel h-full overflow-y-scroll snap-y snap-mandatory py-[80px] relative z-10"
+        >
+          {WHEEL_HOURS.map((h) => {
+            const active = h === hours;
+            return (
+              <button
+                key={h}
+                type="button"
+                onClick={() => handleSelectHourItem(h)}
+                className={`w-full h-10 snap-center flex items-center justify-center transition-all ${
+                  active
+                    ? 'text-xl font-extrabold text-[#1F201D] scale-105'
+                    : 'text-sm font-semibold text-[#9A948A]'
+                }`}
+              >
+                {h} <span className="text-xs font-bold ml-1">h</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Columna Minutos */}
+        <div
+          ref={minutesRef}
+          onScroll={handleMinutesScroll}
+          style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+          className="hd-wheel h-full overflow-y-scroll snap-y snap-mandatory py-[80px] relative z-10 border-l border-[#EFEAE0]/80"
+        >
+          {WHEEL_MINUTES.map((m) => {
+            const active = m === minutes;
+            return (
+              <button
+                key={m}
+                type="button"
+                onClick={() => handleSelectMinuteItem(m)}
+                className={`w-full h-10 snap-center flex items-center justify-center transition-all ${
+                  active
+                    ? 'text-xl font-extrabold text-[#1F201D] scale-105'
+                    : 'text-sm font-semibold text-[#9A948A]'
+                }`}
+              >
+                {String(m).padStart(2, '0')}{' '}
+                <span className="text-xs font-bold ml-1">min</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) {
   const bedtime = goals?.sleepBedtime || '23:30';
   const sleepGoal = Number(goals?.sleepHoursGoal) || 8;
   const sleep = log?.sleep || { done: false, hours: '', checkedInAt: '' };
-  const [hours, setHours] = useState(
-    sleep.hours !== undefined && sleep.hours !== '' ? String(sleep.hours) : ''
-  );
+
+  const initialParts = (() => {
+    if (
+      sleep.hours !== undefined &&
+      sleep.hours !== '' &&
+      sleep.hours !== null &&
+      Number(sleep.hours) > 0
+    ) {
+      return hoursToHoursMinutes(sleep.hours);
+    }
+    return hoursToHoursMinutes(sleepGoal);
+  })();
+
+  const [wheelHours, setWheelHours] = useState(initialParts.hours);
+  const [wheelMinutes, setWheelMinutes] = useState(initialParts.minutes);
 
   const nowHHMM = new Date().toLocaleTimeString('es-ES', {
     hour: '2-digit',
@@ -837,40 +1027,54 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
   });
   const onTimeNow = isTimeBeforeOrEqualTarget(nowHHMM, bedtime);
 
-  const hasHoursInput = hours !== '' && !Number.isNaN(Number(hours));
-  const numericHours = hasHoursInput ? Number(hours) : null;
-  const meetsHoursGoal = hasHoursInput && numericHours >= sleepGoal;
-  const missingHours =
-    hasHoursInput && !meetsHoursGoal
-      ? Math.round((sleepGoal - numericHours) * 10) / 10
+  const totalMinutes = wheelHours * 60 + wheelMinutes;
+  const decimalHours = Math.round((totalMinutes / 60) * 100) / 100;
+  const formattedDuration = formatSleepDuration(decimalHours);
+  const ratio =
+    totalMinutes > 0
+      ? Math.min(1, Math.max(0, decimalHours / Math.max(1, sleepGoal)))
       : 0;
+  const pct = Math.round(ratio * 100);
+  const meetsHoursGoal = totalMinutes > 0 && decimalHours >= sleepGoal;
 
   const handleGoodnight = () => {
     onGoodnightCheckIn(nowHHMM);
     onClose();
   };
 
-  const handleSaveManualHours = () => {
-    if (!hasHoursInput) return;
-    const done = numericHours >= sleepGoal;
+  const handleSaveWheelHours = () => {
+    if (totalMinutes <= 0) return;
+    const isCheckedInOnTime = Boolean(
+      sleep.checkedInAt &&
+        isTimeBeforeOrEqualTarget(sleep.checkedInAt, bedtime)
+    );
+    const done = meetsHoursGoal || isCheckedInOnTime;
     onSave(
-      { ...sleep, done, hours: numericHours },
-      done
-        ? `ha dormido ${numericHours}h y cumplió su meta de ${sleepGoal}h 🌙`
-        : `registró ${numericHours}h de sueño (meta ${sleepGoal}h) 😴`
+      { ...sleep, done, hours: decimalHours },
+      meetsHoursGoal && !sleep.done
+        ? `ha dormido ${formattedDuration} y cumplió su meta de ${sleepGoal}h 🌙`
+        : null
     );
     onClose();
   };
 
   const handleResetSleep = () => {
-    onSave({ ...sleep, done: false, hours: null }, null);
+    onSave({ done: false, hours: null, checkedInAt: '' }, null);
     onClose();
   };
+
+  const sleepPresets = [
+    { label: '6h 30m', h: 6, m: 30 },
+    { label: '7h 00m', h: 7, m: 0 },
+    { label: '7h 30m', h: 7, m: 30 },
+    { label: '8h 00m', h: 8, m: 0 },
+    { label: '8h 30m', h: 8, m: 30 },
+  ];
 
   return (
     <ModalShell
       title="Horario de sueño"
-      subtitle={`Objetivo: acostarse antes de las ${bedtime} (${sleepGoal}h)`}
+      subtitle={`Meta: acostarse antes de ${bedtime} o dormir ${sleepGoal}h (proporcional)`}
       bg="#EDD5E2"
       onClose={onClose}
     >
@@ -896,59 +1100,83 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
         )}
       </div>
 
-      <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
-        <div className="flex items-center justify-between mb-2">
-          <label className="block text-xs font-bold text-[#6F6A61]">
-            Horas dormidas (meta personal: {sleepGoal}h)
-          </label>
-          {hasHoursInput && (
-            <span
-              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                meetsHoursGoal
-                  ? 'bg-[#DCE5D8] text-[#3D6A37]'
-                  : 'bg-[#FCE8E6] text-[#9E2A2B]'
-              }`}
-            >
-              {meetsHoursGoal ? 'Meta cumplida ✓' : `Faltan ${missingHours}h`}
-            </span>
-          )}
-        </div>
-        <input
-          type="number"
-          step="0.5"
-          min="0"
-          max="16"
-          value={hours}
-          onChange={(e) => setHours(e.target.value)}
-          placeholder={`Ej. ${sleepGoal}`}
-          className="w-full px-4 py-3 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-base font-bold focus:outline-none focus:border-[#1F201D]"
-        />
-        {hasHoursInput && (
-          <p
-            className={`text-[11px] font-semibold mt-2 ${
-              meetsHoursGoal ? 'text-[#3D6A37]' : 'text-[#9E2A2B]'
+      <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-extrabold text-[#1F201D]">
+              Horas dormidas: {formattedDuration}
+            </p>
+            <p className="text-[11px] text-[#8C877E]">
+              Desliza la ruleta como una alarma
+            </p>
+          </div>
+          <span
+            className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
+              meetsHoursGoal
+                ? 'bg-[#DCE5D8] text-[#3D6A37]'
+                : totalMinutes > 0
+                ? 'bg-[#EDD5E2]/80 text-[#7A395D]'
+                : 'bg-[#EFEAE0] text-[#8C877E]'
             }`}
           >
             {meetsHoursGoal
-              ? `✓ Llegas a tu objetivo de ${sleepGoal}h (se marcará como cumplido).`
-              : `No llegas a tu meta de ${sleepGoal}h (se guardará sin completar).`}
-          </p>
-        )}
+              ? '100% · Meta ✓'
+              : `${pct}% · ${ratio.toFixed(2).replace('.', ',')} / 1,00`}
+          </span>
+        </div>
+
+        {/* Ruleta estilo alarma móvil (Horas + Minutos) */}
+        <SleepDurationWheel
+          hours={wheelHours}
+          minutes={wheelMinutes}
+          onChange={(h, m) => {
+            setWheelHours(h);
+            setWheelMinutes(m);
+          }}
+        />
+
+        {/* Accesos rápidos que giran la ruleta */}
+        <div className="flex flex-wrap gap-1.5 justify-center pt-0.5">
+          {sleepPresets.map((p) => {
+            const selected = wheelHours === p.h && wheelMinutes === p.m;
+            return (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => {
+                  setWheelHours(p.h);
+                  setWheelMinutes(p.m);
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                  selected
+                    ? 'bg-[#1F201D] text-white'
+                    : 'bg-[#FAF7F2] border border-[#E6DFD3] text-[#5E5951]'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <button
         type="button"
-        onClick={handleSaveManualHours}
-        disabled={!hasHoursInput}
+        onClick={handleSaveWheelHours}
+        disabled={totalMinutes <= 0}
         className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-xs flex items-center justify-center gap-2 disabled:opacity-45"
       >
         <Check className="w-4 h-4" />
-        {hasHoursInput
-          ? `Guardar ${numericHours}h de sueño (${meetsHoursGoal ? 'Cumplido ✓' : 'No cumplido'})`
-          : 'Introduce tus horas dormidas'}
+        {totalMinutes > 0
+          ? `Guardar ${formattedDuration} (${pct}%)`
+          : 'Elige una duración en la ruleta'}
       </button>
 
-      {(sleep.done || (sleep.hours !== undefined && sleep.hours !== '' && sleep.hours !== null)) && (
+      {(sleep.done ||
+        sleep.checkedInAt ||
+        (sleep.hours !== undefined &&
+          sleep.hours !== '' &&
+          sleep.hours !== null)) && (
         <button
           type="button"
           onClick={handleResetSleep}
@@ -1980,8 +2208,16 @@ export function PartnerRingModal({
                 partnerGoals,
                 seg.id === 'steps' ? partnerFineSteps : 0
               );
-              const isPartialEat =
-                seg.id === 'eat' && eatProg.ratio > 0 && eatProg.ratio < 1;
+              const isPartial = ratio > 0 && ratio < 1;
+              let chipLabel = seg.title.split(' ')[0];
+              if (seg.id === 'eat' && isPartial) {
+                chipLabel = `Comer ${eatProg.count}/${eatProg.total}`;
+              } else if (seg.id === 'steps' && isPartial) {
+                chipLabel = `Pasos ${Math.round(ratio * 100)}%`;
+              } else if (seg.id === 'sleep' && isPartial) {
+                chipLabel = `Sueño ${Math.round(ratio * 100)}%`;
+              }
+
               return (
                 <span
                   key={seg.id}
@@ -1992,14 +2228,12 @@ export function PartnerRingModal({
                     ratio > 0
                       ? {
                           backgroundColor: seg.bg,
-                          opacity: isPartialEat ? 0.85 : 1,
+                          opacity: isPartial ? 0.85 : 1,
                         }
                       : undefined
                   }
                 >
-                  {isPartialEat
-                    ? `Comer ${eatProg.count}/${eatProg.total}`
-                    : seg.title.split(' ')[0]}
+                  {chipLabel}
                 </span>
               );
             })}
@@ -2025,15 +2259,23 @@ export function PartnerRingModal({
               } else if (seg.id === 'sport' && partnerLog?.sport?.done) {
                 detail = `${partnerLog.sport.type} · ${partnerLog.sport.minutes}m ✓`;
               } else if (seg.id === 'steps') {
-                const count = partnerLog?.steps?.count || 0;
-                const goal = getEffectiveStepsGoal(
-                  partnerGoals,
+                const stepsProg = getStepsProgress(
                   partnerLog,
+                  partnerGoals,
                   partnerFineSteps
                 );
-                detail = `${count.toLocaleString('es-ES')} / ${goal.toLocaleString('es-ES')}`;
-              } else if (seg.id === 'sleep' && partnerLog?.sleep?.hours) {
-                detail = `${partnerLog.sleep.hours}h${done ? ' ✓' : ''}`;
+                detail =
+                  stepsProg.count > 0 && !done
+                    ? `${stepsProg.count.toLocaleString('es-ES')} (${stepsProg.percent}%)`
+                    : `${stepsProg.count.toLocaleString('es-ES')} / ${stepsProg.goal.toLocaleString('es-ES')}`;
+              } else if (seg.id === 'sleep') {
+                const sleepProg = getSleepProgress(partnerLog, partnerGoals);
+                if (partnerLog?.sleep?.hours > 0) {
+                  const dur = formatSleepDuration(partnerLog.sleep.hours);
+                  detail = done ? `${dur} ✓` : `${dur} (${sleepProg.percent}%)`;
+                } else if (partnerLog?.sleep?.checkedInAt) {
+                  detail = `Dormir ${partnerLog.sleep.checkedInAt}${done ? ' ✓' : ''}`;
+                }
               }
 
               return (

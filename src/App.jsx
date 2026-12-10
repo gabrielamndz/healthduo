@@ -38,6 +38,7 @@ import {
   Clock,
   Sprout,
   PauseCircle,
+  Info,
   X,
 } from 'lucide-react';
 import { auth, db } from './firebase';
@@ -59,6 +60,9 @@ import {
   DEFAULT_GOALS,
   getPlayerColor,
   getEatProgress,
+  getStepsProgress,
+  getSleepProgress,
+  formatSleepDuration,
   getEffectiveStepsGoal,
   getPauseForDate,
   getPendingHabitsForDay,
@@ -675,6 +679,8 @@ export default function App() {
       showToast('¡Guardado y avisado a tu pareja!');
     } else if (isUnmarking) {
       await removeHabitNotification(habitKey);
+    } else {
+      showToast('Guardado ✓');
     }
   };
 
@@ -1801,9 +1807,14 @@ export default function App() {
       return activeLog.recoveryMode ? 'Paseo / estiramiento 🌿' : 'Sin registrar';
     }
     if (id === 'steps') {
-      const count = activeLog.steps?.count || 0;
-      const goal = getEffectiveStepsGoal(myGoals, activeLog, myActiveFineSteps);
-      return `${count.toLocaleString('es-ES')} / ${goal.toLocaleString('es-ES')}`;
+      const prog = getStepsProgress(activeLog, myGoals, myActiveFineSteps);
+      if (prog.isComplete) {
+        return `${prog.count.toLocaleString('es-ES')} / ${prog.goal.toLocaleString('es-ES')} ✓`;
+      }
+      if (prog.count > 0) {
+        return `${prog.count.toLocaleString('es-ES')} / ${prog.goal.toLocaleString('es-ES')} (${prog.percent}%)`;
+      }
+      return `0 / ${prog.goal.toLocaleString('es-ES')}`;
     }
     if (id === 'screen') {
       if (activeLog.screen?.done) return `≤ ${myGoals.screenLimitHours}h cumplido ✓`;
@@ -1811,14 +1822,18 @@ export default function App() {
       return `Máx. ${myGoals.screenLimitHours}h/día`;
     }
     if (id === 'sleep') {
+      const prog = getSleepProgress(activeLog, myGoals);
       if (activeLog.sleep?.done) {
-        if (activeLog.sleep?.hours) return `${activeLog.sleep.hours}h dormidas ✓`;
-        if (activeLog.sleep?.checkedInAt)
+        if (activeLog.sleep?.hours > 0) {
+          return `${formatSleepDuration(activeLog.sleep.hours)} dormidas ✓`;
+        }
+        if (activeLog.sleep?.checkedInAt) {
           return `Dormir ${activeLog.sleep.checkedInAt} ✓`;
+        }
         return 'Cumplido ✓';
       }
-      if (activeLog.sleep?.hours) {
-        return `${activeLog.sleep.hours}h / ${myGoals.sleepHoursGoal || 8}h`;
+      if (activeLog.sleep?.hours > 0) {
+        return `${formatSleepDuration(activeLog.sleep.hours)} / ${myGoals.sleepHoursGoal || 8}h (${prog.percent}%)`;
       }
       if (activeLog.sleep?.checkedInAt) {
         return `Dormir ${activeLog.sleep.checkedInAt}`;
@@ -2414,6 +2429,33 @@ export default function App() {
                     </div>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Leyenda de cómo se evalúan los hábitos */}
+            <div className="bg-white/85 rounded-[28px] p-4 border border-[#EDE7DC] space-y-2.5 text-[11px] text-[#524E47]">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1F201D]">
+                <Info className="w-3.5 h-3.5 text-[#5B7A56]" />
+                <span>¿Cómo se evalúa tu Health Score?</span>
+              </div>
+
+              <div className="space-y-1.5 leading-relaxed">
+                <p>
+                  <strong className="text-[#1F201D]">📊 Proporcional (suma según tu % hasta 1,0):</strong>{' '}
+                  <strong>Comer bien</strong> (3 comidas principales = 100%, merienda opcional),{' '}
+                  <strong>Pasos</strong> (porcentaje sobre tu meta diaria) y{' '}
+                  <strong>Horario de sueño</strong> (porcentaje sobre tus horas objetivo, o 100% si haces check-in antes de tu hora).
+                </p>
+                <p>
+                  <strong className="text-[#1F201D]">✓ Todo o nada (1,0 al completar):</strong>{' '}
+                  <strong>Deporte</strong>, <strong>Límite de pantalla</strong> y{' '}
+                  <strong>hábitos personalizados</strong>. Si configuras menos de 7 días/semana, tus días de descanso no penalizan.
+                </p>
+                <p>
+                  <strong className="text-[#1F201D]">✨ Extras y protección:</strong>{' '}
+                  <strong>+0,5</strong> si ambos os acostáis en hora · <strong>+0,5</strong> por reparación positiva ·{' '}
+                  <strong>+1,0</strong> por reto flash 24h · <em>Día libre</em> y <em>Modo pausa</em> protegen la media.
+                </p>
               </div>
             </div>
           </main>

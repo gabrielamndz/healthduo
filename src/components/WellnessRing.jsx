@@ -123,7 +123,7 @@ export default function WellnessRing({
         )}
       </div>
 
-      {/* Anillo con progreso proporcional en Comer bien */}
+      {/* Anillo con progreso proporcional en Comer bien, Pasos y Sueño */}
       <div className="relative flex items-center justify-center my-1">
         <svg width={size} height={size} className="-rotate-90">
           {segments.map((seg, index) => {
@@ -210,7 +210,7 @@ export default function WellnessRing({
         </div>
       </div>
 
-      {/* Chips de hábitos */}
+      {/* Chips de hábitos con indicador proporcional */}
       <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2">
         {segments.map((seg) => {
           const ratio = getHabitCompletionRatio(
@@ -219,8 +219,16 @@ export default function WellnessRing({
             goals,
             seg.id === 'steps' ? todayFineSteps : 0
           );
-          const isPartialEat =
-            seg.id === 'eat' && eatProg.ratio > 0 && eatProg.ratio < 1;
+          const isPartial = ratio > 0 && ratio < 1;
+          let chipLabel = seg.title.split(' ')[0];
+          if (seg.id === 'eat' && isPartial) {
+            chipLabel = `Comer ${eatProg.count}/${eatProg.total}`;
+          } else if (seg.id === 'steps' && isPartial) {
+            chipLabel = `Pasos ${Math.round(ratio * 100)}%`;
+          } else if (seg.id === 'sleep' && isPartial) {
+            chipLabel = `Sueño ${Math.round(ratio * 100)}%`;
+          }
+
           return (
             <span
               key={seg.id}
@@ -231,14 +239,12 @@ export default function WellnessRing({
                 ratio > 0
                   ? {
                       backgroundColor: seg.bg,
-                      opacity: isPartialEat ? 0.82 : 1,
+                      opacity: isPartial ? 0.85 : 1,
                     }
                   : undefined
               }
             >
-              {isPartialEat
-                ? `Comer ${eatProg.count}/${eatProg.total}`
-                : seg.title.split(' ')[0]}
+              {chipLabel}
             </span>
           );
         })}
