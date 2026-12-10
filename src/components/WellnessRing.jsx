@@ -1,5 +1,5 @@
 import React from 'react';
-import { Coffee, Sparkles } from 'lucide-react';
+import { Coffee, Sparkles, Maximize2 } from 'lucide-react';
 import {
   CORE_HABITS,
   getHabitCompletionRatio,
@@ -27,6 +27,7 @@ export default function WellnessRing({
   weeklyBet = '',
   isWeeklyBetLocked = false,
   onOpenBet,
+  onOpenPartnerRing,
 }) {
   const size = 188;
   const strokeWidth = 17;
@@ -62,7 +63,12 @@ export default function WellnessRing({
         </div>
 
         {displayPartnerName && (
-          <div className="bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3 py-1.5 text-right shrink-0">
+          <button
+            type="button"
+            onClick={onOpenPartnerRing}
+            title={`Ampliar círculo de ${displayPartnerName}`}
+            className="bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#EAE3D7] rounded-2xl px-3 py-1.5 text-right shrink-0 active:scale-95 transition-all"
+          >
             <div className="flex items-center justify-end gap-1.5">
               <UserAvatar
                 profile={partnerProfile}
@@ -77,6 +83,7 @@ export default function WellnessRing({
                   🌸
                 </span>
               )}
+              <Maximize2 className="w-2.5 h-2.5 text-[#8C877E]" />
             </div>
             <p className="text-sm font-extrabold text-[#1F201D] mt-0.5">
               {partnerIsRestDay ? (
@@ -93,7 +100,7 @@ export default function WellnessRing({
                 <MiniMoodBadge moodId={partnerMood} />
               </div>
             )}
-          </div>
+          </button>
         )}
       </div>
 

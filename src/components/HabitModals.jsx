@@ -28,10 +28,14 @@ import {
   CUSTOM_COLORS,
   DEFAULT_CHEER_MESSAGES,
   FLASH_CHALLENGE_PRESETS,
+  CORE_HABITS,
   getEatProgress,
+  getHabitCompletionRatio,
+  isHabitDone,
   computeEatProgressFromMeals,
   isTimeBeforeOrEqualTarget,
 } from '../utils/habits';
+import UserAvatar from './UserAvatar';
 import { compressImageToDataUrl } from '../utils/images';
 import { formatHoursRemaining } from '../utils/dates';
 
@@ -1372,6 +1376,276 @@ export function PhotoViewerModal({ proof, onClose }) {
           alt={proof.caption}
           className="w-full max-h-[70vh] object-contain bg-black"
         />
+      </div>
+    </div>
+  );
+}
+
+
+export function PartnerRingModal({
+  partnerProfile,
+  partnerLog = {},
+  partnerGoals = {},
+  partnerCustomHabits = [],
+  partnerScoreObj = { score: 0, completed: 0, total: 5, isRestDay: false, bonusPoints: 0 },
+  partnerFineSteps = 0,
+  dayLabel = 'hoy',
+  onClose,
+}) {
+  if (!partnerProfile) return null;
+
+  const size = 196;
+  const strokeWidth = 18;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+
+  const segments = CORE_HABITS;
+  const gap = 8;
+  const segLen = circumference / segments.length - gap;
+  const eatProg = getEatProgress(partnerLog);
+  const isRestDay = Boolean(partnerScoreObj.isRestDay);
+  const sharedHabits = partnerCustomHabits.filter((h) => h.shared);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md bg-[#FAF7F2] rounded-t-[32px] sm:rounded-[32px] p-5 pb-8 safe-bottom max-h-[90vh] overflow-y-auto shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="w-10 h-1 bg-[#DDD6C9] rounded-full mx-auto mb-4 sm:hidden" />
+
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <UserAvatar profile={partnerProfile} size="md" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-lg font-extrabold text-[#1F201D] truncate">
+                  {partnerProfile.firstName}
+                </h3>
+                {partnerLog?.period && (
+                  <span title="Semana de regla 🌸" className="text-sm leading-none">
+                    🌸
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[#7B756C]">
+                {isRestDay
+                  ? 'Día libre protegido 🏖️'
+                  : `${partnerScoreObj.completed} de ${partnerScoreObj.total} hábitos completados ${dayLabel}`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-[#EFEAE0] flex items-center justify-center text-[#1F201D] shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] flex flex-col items-center">
+          {partnerScoreObj.bonusPoints > 0 && (
+            <div className="mb-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DCE5D8] text-[#3D6A37]">
+                <Sparkles className="w-3 h-3" />+
+                {partnerScoreObj.bonusPoints.toFixed(1)} bonus
+              </span>
+            </div>
+          )}
+
+          {/* Anillo ampliado de la pareja */}
+          <div className="relative flex items-center justify-center my-1">
+            <svg width={size} height={size} className="-rotate-90">
+              {segments.map((seg, index) => {
+                const ratio = isRestDay
+                  ? 1
+                  : getHabitCompletionRatio(
+                      seg.id,
+                      partnerLog,
+                      partnerGoals,
+                      seg.id === 'steps' ? partnerFineSteps : 0
+                    );
+                const offset = -(index * (circumference / segments.length));
+                const fillLen = segLen * ratio;
+                return (
+                  <g key={seg.id}>
+                    <circle
+                      cx={size / 2}
+                      cy={size / 2}
+                      r={radius}
+                      fill="none"
+                      stroke="#EFEAE0"
+                      strokeWidth={strokeWidth}
+                      strokeLinecap="round"
+                      strokeDasharray={`${segLen} ${circumference - segLen}`}
+                      strokeDashoffset={offset}
+                    />
+                    {ratio > 0 && (
+                      <circle
+                        cx={size / 2}
+                        cy={size / 2}
+                        r={radius}
+                        fill="none"
+                        stroke={isRestDay ? '#EAD07A' : seg.ringColor}
+                        strokeWidth={strokeWidth}
+                        strokeLinecap="round"
+                        strokeDasharray={`${fillLen} ${circumference - fillLen}`}
+                        strokeDashoffset={offset}
+                        className="transition-all duration-500"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              {isRestDay ? (
+                <>
+                  <span className="text-2xl mb-1">🏖️</span>
+                  <span className="text-base font-extrabold text-[#1F201D]">
+                    Día libre
+                  </span>
+                  <span className="text-[11px] font-medium text-[#8C877E]">
+                    Media a salvo
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="text-[46px] leading-none font-extrabold tracking-tight text-[#1F201D]">
+                    {partnerScoreObj.score.toFixed(1)}
+                  </span>
+                  <span className="text-xs font-medium text-[#8C877E] mt-1">
+                    Health Score
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Chips de hábitos */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-3">
+            {segments.map((seg) => {
+              const ratio = getHabitCompletionRatio(
+                seg.id,
+                partnerLog,
+                partnerGoals,
+                seg.id === 'steps' ? partnerFineSteps : 0
+              );
+              const isPartialEat =
+                seg.id === 'eat' && eatProg.ratio > 0 && eatProg.ratio < 1;
+              return (
+                <span
+                  key={seg.id}
+                  className={`text-[11px] px-2.5 py-1 rounded-full font-medium ${
+                    ratio > 0 ? 'text-[#1F201D]' : 'bg-[#F4EFE6] text-[#9A948A]'
+                  }`}
+                  style={
+                    ratio > 0
+                      ? {
+                          backgroundColor: seg.bg,
+                          opacity: isPartialEat ? 0.85 : 1,
+                        }
+                      : undefined
+                  }
+                >
+                  {isPartialEat
+                    ? `Comer ${eatProg.count}/${eatProg.total}`
+                    : seg.title.split(' ')[0]}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Desglose rápido de hábitos de la pareja */}
+        <div className="mt-4 space-y-2">
+          <p className="text-xs font-extrabold text-[#1F201D] px-1">
+            Hábitos de {partnerProfile.firstName} ({dayLabel})
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {segments.map((seg) => {
+              const done = isHabitDone(
+                seg.id,
+                partnerLog,
+                partnerGoals,
+                seg.id === 'steps' ? partnerFineSteps : 0
+              );
+              let detail = done ? 'Completado ✓' : 'Pendiente';
+              if (seg.id === 'eat') {
+                detail = `${eatProg.count}/${eatProg.total} comidas${eatProg.isComplete ? ' ✓' : ''}`;
+              } else if (seg.id === 'sport' && partnerLog?.sport?.done) {
+                detail = `${partnerLog.sport.type} · ${partnerLog.sport.minutes}m ✓`;
+              } else if (seg.id === 'steps') {
+                const count = partnerLog?.steps?.count || 0;
+                const goal = (partnerGoals?.stepsGoal || 10000) + partnerFineSteps;
+                detail = `${count.toLocaleString('es-ES')} / ${goal.toLocaleString('es-ES')}`;
+              } else if (seg.id === 'sleep' && partnerLog?.sleep?.hours) {
+                detail = `${partnerLog.sleep.hours}h${done ? ' ✓' : ''}`;
+              }
+
+              return (
+                <div
+                  key={seg.id}
+                  className="rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2"
+                  style={{ backgroundColor: seg.bg }}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#1F201D] truncate">
+                      {seg.title}
+                    </p>
+                    <p className="text-[10px] font-medium text-[#524E47] truncate">
+                      {detail}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                      done
+                        ? 'bg-[#1F201D] text-white'
+                        : 'bg-white/65 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-3 h-3" />
+                  </span>
+                </div>
+              );
+            })}
+
+            {sharedHabits.map((h) => {
+              const done = Boolean(partnerLog?.custom?.[h.id]);
+              return (
+                <div
+                  key={h.id}
+                  className="rounded-2xl px-3 py-2.5 flex items-center justify-between gap-2"
+                  style={{ backgroundColor: h.bg || '#F6E6A8' }}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#1F201D] truncate">
+                      {h.title}
+                    </p>
+                    <p className="text-[10px] font-medium text-[#524E47] truncate">
+                      {done ? 'Hecho ✓' : 'Pendiente'}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                      done
+                        ? 'bg-[#1F201D] text-white'
+                        : 'bg-white/65 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-3 h-3" />
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );

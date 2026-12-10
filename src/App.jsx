@@ -21,7 +21,6 @@ import {
   Bell,
   User,
   Plus,
-  Sparkles,
   Check,
   ArrowUpRight,
   Utensils,
@@ -32,11 +31,8 @@ import {
   Trash2,
   Heart,
   Coffee,
-  Camera,
   Zap,
   RotateCcw,
-  BookOpen,
-  Pencil,
   CheckCircle2,
   AlertTriangle,
   Clock,
@@ -81,10 +77,10 @@ import {
   ScreenModal,
   SleepModal,
   AddHabitModal,
-  CheerModal,
   FlashChallengeModal,
   WeeklyWrappedModal,
   PhotoViewerModal,
+  PartnerRingModal,
 } from './components/HabitModals';
 
 const HABIT_ICONS = {
@@ -96,6 +92,7 @@ const HABIT_ICONS = {
 };
 
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+const SEVEN_DAYS_MS = 7 * TWENTY_FOUR_HOURS_MS;
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -122,8 +119,6 @@ export default function App() {
   const [viewerProof, setViewerProof] = useState(null);
   const [toast, setToast] = useState('');
   const [editingYesterday, setEditingYesterday] = useState(false);
-  const [noteDraft, setNoteDraft] = useState('');
-  const [editingNote, setEditingNote] = useState(false);
   const [wrappedShownForWeek, setWrappedShownForWeek] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
@@ -370,11 +365,12 @@ export default function App() {
     const q = query(
       collection(db, 'couples', couple.id, 'notifications'),
       orderBy('createdAt', 'desc'),
-      limit(60)
+      limit(80)
     );
     const unsub = onSnapshot(q, (snap) => {
       const now = Date.now();
-      const cutoff = now - TWENTY_FOUR_HOURS_MS;
+      const cutoff24h = now - TWENTY_FOUR_HOURS_MS;
+      const cutoff7d = now - SEVEN_DAYS_MS;
       const active = [];
       snap.docs.forEach((d) => {
         const data = d.data();
@@ -384,9 +380,12 @@ export default function App() {
             : data.createdAt?.toMillis
             ? data.createdAt.toMillis()
             : now;
-        const isExpired =
-          (typeof data.expiresAt === 'number' && data.expiresAt <= now) ||
-          tsMs < cutoff;
+
+        const isUnresolvedSlip = data.type === 'slip' && !data.resolution;
+        const isExpired = isUnresolvedSlip
+          ? tsMs < cutoff7d
+          : (typeof data.expiresAt === 'number' && data.expiresAt <= now) ||
+            tsMs < cutoff24h;
 
         if (isExpired) {
           deleteDoc(doc(db, 'couples', couple.id, 'notifications', d.id)).catch(
@@ -401,25 +400,34 @@ export default function App() {
     return () => unsub();
   }, [couple?.id]);
 
+  // Notificaciones activas en el feed (últimas 24h + pecados pendientes sin juzgar)
   const notifications = useMemo(() => {
     const cutoff = nowTick - TWENTY_FOUR_HOURS_MS;
     return rawNotifications.filter((n) => {
+      if (n.type === 'slip' && !n.resolution) return true;
       if (typeof n.expiresAt === 'number' && n.expiresAt <= nowTick) return false;
       const tsMs = n._tsMs || n.createdAtMs || nowTick;
       return tsMs >= cutoff;
     });
   }, [rawNotifications, nowTick]);
 
-  // Pecados pendientes de juicio (24h vigentes, de la pareja y sin resolver)
+  // Todos los pecados para el desplegable Juicios en Pique
+  const allSlips = useMemo(() => {
+    return rawNotifications.filter((n) => n.type === 'slip');
+  }, [rawNotifications]);
+
+  // Pecados pendientes de juicio en Hoy (24h vigentes, de la pareja y sin resolver)
   const pendingSlips = useMemo(() => {
     if (!user) return [];
-    return notifications.filter(
-      (n) =>
-        n.type === 'slip' &&
-        n.senderUid !== user.uid &&
-        !n.resolution
-    );
-  }, [notifications, user]);
+    const cutoff = nowTick - TWENTY_FOUR_HOURS_MS;
+    return rawNotifications.filter((n) => {
+      if (n.type !== 'slip' || n.senderUid === user.uid || n.resolution) {
+        return false;
+      }
+      const tsMs = n._tsMs || n.createdAtMs || nowTick;
+      return tsMs >= cutoff;
+    });
+  }, [rawNotifications, user, nowTick]);
 
   useEffect(() => {
     if (!couple?.id) {
@@ -481,11 +489,6 @@ export default function App() {
   const activeLog = myLogs[activeDayKey] || {};
   const partnerActiveLog = partnerLogs[activeDayKey] || {};
 
-  useEffect(() => {
-    setNoteDraft(activeLog.note || '');
-    setEditingNote(false);
-  }, [activeDayKey, activeLog.note]);
-
   const weeklyBetAcceptedBy = useMemo(() => {
     if (!couple || couple.weeklyBetWeekId !== currentWeekId) return [];
     return Array.isArray(couple.weeklyBetAcceptedBy)
@@ -543,6 +546,33 @@ export default function App() {
     }
   };
 
+  // Elimina de Pique la notificación de un hábito cuando se desmarca accidentalmente
+  const removeHabitNotification = async (habitKey, fallbackTitle = '') => {
+    if (!couple?.id || !user || !habitKey) return;
+    const toDelete = rawNotifications.filter((n) => {
+      if (n.senderUid !== user.uid) return false;
+      if (n.dateKey && n.dateKey !== activeDayKey) return false;
+      if (n.habitKey === habitKey) return true;
+      if (
+        !n.habitKey &&
+        fallbackTitle &&
+        typeof n.message === 'string' &&
+        n.message.includes(`"${fallbackTitle}"`)
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    await Promise.all(
+      toDelete.map((n) =>
+        deleteDoc(doc(db, 'couples', couple.id, 'notifications', n.id)).catch(
+          () => {}
+        )
+      )
+    );
+  };
+
   const savePhotoProof = async (habitId, imageData, caption) => {
     if (!imageData || !couple?.id || !user) return null;
     try {
@@ -592,13 +622,30 @@ export default function App() {
       },
       { merge: true }
     );
+
+    const habitKey = extraNotif.habitKey || field;
+    const isUnmarking =
+      !notifyMessage &&
+      notifType === 'habit' &&
+      (field === 'sport' ||
+        field === 'screen' ||
+        field === 'sleep' ||
+        (field === 'steps' && !value?.done) ||
+        (field === 'eat' && (!value?.meals || Object.values(value.meals).every((v) => !v))));
+
     if (notifyMessage) {
+      if (notifType === 'habit' && habitKey !== 'eat') {
+        await removeHabitNotification(habitKey);
+      }
       const suffix = editingYesterday ? ' (ayer)' : '';
       await pushNotification(`${notifyMessage}${suffix}`, notifType, {
+        habitKey,
         ...(proofId ? { proofId } : {}),
         ...extraNotif,
       });
       showToast('¡Guardado y avisado a tu pareja!');
+    } else if (isUnmarking) {
+      await removeHabitNotification(habitKey);
     }
   };
 
@@ -648,13 +695,15 @@ export default function App() {
     if (onTime && partnerOnTime) {
       await pushNotification(
         `se va a dormir (${timeHHMM}) · ¡habéis activado el +0.5 bonus de pareja! 🌙✨`,
-        'cheer'
+        'cheer',
+        { habitKey: 'sleep' }
       );
       showToast('Buenas noches 🌙 · ¡+0.5 bonus de pareja activado!');
     } else {
       await pushNotification(
         `se va a dormir (${timeHHMM}) · ¡buenas noches! 🌙💤`,
-        'cheer'
+        'cheer',
+        { habitKey: 'sleep' }
       );
       showToast(`Buenas noches registradas (${timeHHMM}) 🌙`);
     }
@@ -916,45 +965,17 @@ export default function App() {
       },
       { merge: true }
     );
-    if (next && !editingYesterday) {
-      await pushNotification('ha marcado semana de menstruación 🌸', 'habit');
+    if (next) {
+      if (!editingYesterday) {
+        await pushNotification('ha marcado semana de menstruación 🌸', 'habit', {
+          habitKey: 'period',
+        });
+      }
+      showToast('Semana de regla marcada 🌸');
+    } else {
+      await removeHabitNotification('period');
+      showToast('Semana de regla desmarcada');
     }
-    showToast(
-      next ? 'Semana de regla marcada 🌸' : 'Semana de regla desmarcada'
-    );
-  };
-
-  const handleSaveDayNote = async (e) => {
-    e.preventDefault();
-    if (!user) return;
-    const clean = noteDraft.trim();
-    await setDoc(
-      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
-      {
-        date: activeDayKey,
-        note: clean,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    setEditingNote(false);
-    showToast(clean ? 'Nota del día guardada 📝' : 'Nota borrada');
-  };
-
-  const handleDeleteDayNote = async () => {
-    if (!user) return;
-    setNoteDraft('');
-    await setDoc(
-      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
-      {
-        date: activeDayKey,
-        note: '',
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    setEditingNote(false);
-    showToast('Nota borrada');
   };
 
   const handleLaunchFlashChallenge = async (title) => {
@@ -1016,10 +1037,12 @@ export default function App() {
     if (!currentlyRest) {
       await pushNotification(
         `ha activado su comodín de día libre (${activeDayLabel}) 🏖️`,
-        'rest'
+        'rest',
+        { habitKey: 'rest' }
       );
       showToast('Comodín activado: media a salvo 🏖️');
     } else {
+      await removeHabitNotification('rest');
       showToast('Comodín desactivado');
     }
   };
@@ -1168,14 +1191,6 @@ export default function App() {
         showToast('Reto destachado');
       }
     }
-  };
-
-  const handleSaveCustomCheers = async (list) => {
-    if (!couple?.id) return;
-    await updateDoc(doc(db, 'couples', couple.id), {
-      customCheers: list,
-    });
-    showToast('Frases de ánimo actualizadas');
   };
 
   const handleToggleReaction = async (notifId, emoji) => {
@@ -1399,12 +1414,26 @@ export default function App() {
 
   const handleToggleCustomHabit = async (habit) => {
     const current = Boolean(activeLog.custom?.[habit.id]);
-    const nextCustom = { ...(activeLog.custom || {}), [habit.id]: !current };
-    await updateDayField(
-      'custom',
-      nextCustom,
-      !current ? `ha completado "${habit.title}" ✨` : null
-    );
+    const nextDone = !current;
+    const nextCustom = { ...(activeLog.custom || {}), [habit.id]: nextDone };
+    const hKey = `custom_${habit.id}`;
+
+    if (nextDone) {
+      await updateDayField(
+        'custom',
+        nextCustom,
+        `ha completado "${habit.title}" ✨`,
+        null,
+        'habit',
+        { habitKey: hKey }
+      );
+    } else {
+      await updateDayField('custom', nextCustom, null, null, 'habit', {
+        habitKey: hKey,
+      });
+      await removeHabitNotification(hKey, habit.title);
+      showToast(`"${habit.title}" desmarcado`);
+    }
   };
 
   const handleDeleteCustomHabit = async (habit, e) => {
@@ -1415,18 +1444,8 @@ export default function App() {
     } else {
       await deleteDoc(doc(db, 'users', user.uid, 'customHabits', habit.id));
     }
+    await removeHabitNotification(`custom_${habit.id}`, habit.title);
     showToast('Hábito eliminado');
-  };
-
-  const handleQuickCheer = async (msg) => {
-    if (!partnerProfile) {
-      setTab('profile');
-      showToast('Enlaza tu cuenta con tu pareja primero');
-      return;
-    }
-    const text = msg || '¡Vamos, a tope hoy! 🔥';
-    await pushNotification(`te envió ánimo: "${text}"`, 'cheer');
-    showToast(`Ánimo enviado a ${partnerProfile.firstName} 💌`);
   };
 
   if (!authReady) {
@@ -1451,7 +1470,6 @@ export default function App() {
 
   const myEatProg = getEatProgress(activeLog);
   const partnerEatProg = getEatProgress(partnerActiveLog);
-  const savedNote = activeLog.note || '';
 
   const getCoreStatusText = (id) => {
     if (id === 'eat') {
@@ -1527,21 +1545,6 @@ export default function App() {
               >
                 <RotateCcw className="w-3 h-3" />
                 {editingYesterday ? 'Volver a hoy' : 'Cerrar ayer'}
-              </button>
-            )}
-
-            {tab === 'feed' && (
-              <button
-                onClick={() =>
-                  partnerProfile
-                    ? setActiveModal('cheer')
-                    : (setTab('profile'),
-                      showToast('Enlaza tu cuenta con tu pareja primero'))
-                }
-                className="px-3.5 py-2 rounded-full bg-[#EDD5E2] text-[#1F201D] text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-transform"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#8C5374]" />
-                Animar
               </button>
             )}
           </div>
@@ -1678,6 +1681,7 @@ export default function App() {
               weeklyBet={couple?.weeklyBet}
               isWeeklyBetLocked={isWeeklyBetLocked}
               onOpenBet={() => setTab('week')}
+              onOpenPartnerRing={() => setActiveModal('partnerRing')}
             />
 
             {activeIncomingFlash && (
@@ -1713,39 +1717,6 @@ export default function App() {
                 <span className="text-[10px] font-bold text-[#8C877E] shrink-0 ml-2">
                   {formatHoursRemaining(activeOutgoingFlash.expiresAt)}
                 </span>
-              </div>
-            )}
-
-            {proofs.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-xs font-extrabold text-[#1F201D] px-1">
-                  Pruebas!
-                </p>
-                <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-                  {proofs.slice(0, 6).map((proof) => (
-                    <button
-                      key={proof.id}
-                      type="button"
-                      onClick={() => setViewerProof(proof)}
-                      className="flex items-center gap-2 bg-white/90 border border-[#EDE7DC] rounded-2xl p-1.5 pr-3 shrink-0 active:scale-95 transition-transform"
-                    >
-                      <img
-                        src={proof.imageData}
-                        alt={proof.caption}
-                        className="w-9 h-9 rounded-xl object-cover"
-                      />
-                      <div className="text-left">
-                        <p className="text-[11px] font-extrabold text-[#1F201D] leading-tight">
-                          {proof.senderUid === user.uid ? 'Tu prueba' : proof.senderName}
-                        </p>
-                        <p className="text-[10px] text-[#7B756C] flex items-center gap-0.5">
-                          <Camera className="w-2.5 h-2.5" />
-                          {proof.caption}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
-                </div>
               </div>
             )}
 
@@ -2013,98 +1984,6 @@ export default function App() {
                 })}
               </div>
             </div>
-
-            {/* Nota del día */}
-            <div className="bg-[#F4ECE1]/85 rounded-[26px] p-4 border border-[#E6DAC9] shadow-[0_4px_18px_rgba(31,32,29,0.03)]">
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-white/80 flex items-center justify-center text-[#8A6F4E]">
-                    <BookOpen className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-extrabold text-[#1F201D] leading-tight">
-                      Nota de {activeDayLabel}
-                    </h3>
-                    <p className="text-[10px] font-medium text-[#7B756C]">
-                      Se guarda en tu mapa mensual
-                    </p>
-                  </div>
-                </div>
-
-                {!editingNote && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingNote(true)}
-                    className="px-2.5 py-1 rounded-full bg-white/85 border border-[#E4D7C5] text-[11px] font-bold text-[#1F201D] flex items-center gap-1 active:scale-95 transition-transform"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    {savedNote ? 'Editar' : 'Escribir'}
-                  </button>
-                )}
-              </div>
-
-              {editingNote ? (
-                <form onSubmit={handleSaveDayNote} className="space-y-2.5 mt-2">
-                  <textarea
-                    rows={2}
-                    maxLength={140}
-                    autoFocus
-                    value={noteDraft}
-                    onChange={(e) => setNoteDraft(e.target.value)}
-                    placeholder={`¿Cómo fue ${activeDayLabel}? (ej. Reventada pero cumplí)`}
-                    className="w-full px-3.5 py-2.5 rounded-2xl bg-white/95 border border-[#DFD2BF] text-xs font-medium text-[#1F201D] placeholder:text-[#A39D93] focus:outline-none focus:border-[#1F201D] resize-none leading-relaxed"
-                  />
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold text-[#8C877E] pl-1">
-                      {noteDraft.length}/140
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {savedNote && (
-                        <button
-                          type="button"
-                          onClick={handleDeleteDayNote}
-                          className="px-3 py-1.5 rounded-xl bg-white/80 text-[#9E2A2B] text-[11px] font-bold"
-                        >
-                          Borrar
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNoteDraft(savedNote);
-                          setEditingNote(false);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-white/80 text-[#6F6A61] text-[11px] font-bold"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-3.5 py-1.5 rounded-xl bg-[#1F201D] text-white text-[11px] font-bold"
-                      >
-                        Guardar
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              ) : savedNote ? (
-                <button
-                  type="button"
-                  onClick={() => setEditingNote(true)}
-                  className="w-full text-left bg-white/75 rounded-2xl px-3.5 py-2.5 text-xs font-medium text-[#3E3B35] leading-relaxed italic"
-                >
-                  «{savedNote}»
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setEditingNote(true)}
-                  className="w-full text-left bg-white/55 border border-dashed border-[#D8CBB8] rounded-2xl px-3.5 py-2.5 text-xs text-[#8C877E]"
-                >
-                  Añade un apunte rápido sobre {activeDayLabel}...
-                </button>
-              )}
-            </div>
           </main>
         )}
 
@@ -2136,6 +2015,7 @@ export default function App() {
         {tab === 'feed' && (
           <FeedView
             notifications={notifications}
+            allSlips={allSlips}
             proofs={proofs}
             myUid={user.uid}
             onToggleReaction={handleToggleReaction}
@@ -2285,12 +2165,15 @@ export default function App() {
           onClose={() => setActiveModal(null)}
         />
       )}
-      {activeModal === 'cheer' && (
-        <CheerModal
-          partnerName={partnerProfile?.firstName}
-          cheerPresets={couple?.customCheers}
-          onSendCheer={handleQuickCheer}
-          onSavePresets={handleSaveCustomCheers}
+      {activeModal === 'partnerRing' && (
+        <PartnerRingModal
+          partnerProfile={partnerProfile}
+          partnerLog={partnerActiveLog}
+          partnerGoals={partnerGoals}
+          partnerCustomHabits={partnerCustomHabits}
+          partnerScoreObj={partnerScoreObj}
+          partnerFineSteps={partnerActiveFineSteps}
+          dayLabel={activeDayLabel}
           onClose={() => setActiveModal(null)}
         />
       )}
