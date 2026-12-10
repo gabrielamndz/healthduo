@@ -36,6 +36,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Clock,
+  Calendar,
   Sprout,
   PauseCircle,
   Info,
@@ -138,6 +139,7 @@ export default function App() {
   const [wrappedShownForWeek, setWrappedShownForWeek] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [dismissedReminderDate, setDismissedReminderDate] = useState('');
+  const [dismissedMondayGoalsWeek, setDismissedMondayGoalsWeek] = useState('');
 
   const [lastSeenFeedAt, setLastSeenFeedAt] = useState(() => {
     return Number(localStorage.getItem('hd_last_seen_feed') || 0);
@@ -952,6 +954,63 @@ export default function App() {
     myProfile?.pushSubscription,
   ]);
 
+  const isMondayToday = Boolean(currentWeekId && todayKey === currentWeekId);
+  const isGoalsLockedThisWeek = Boolean(
+    user &&
+      myProfile &&
+      currentWeekId &&
+      (myProfile.goalsLockedWeekId === currentWeekId || todayKey > currentWeekId)
+  );
+
+  // Si pasa el lunes sin haberlos bloqueado manualmente, se bloquean automáticamente con los de la semana anterior
+  useEffect(() => {
+    if (!user || !myProfile || !currentWeekId) return;
+    if (todayKey > currentWeekId && myProfile.goalsLockedWeekId !== currentWeekId) {
+      updateDoc(doc(db, 'users', user.uid), {
+        goalsLockedWeekId: currentWeekId,
+        goalsAutoLockedWeekId: currentWeekId,
+      }).catch(() => {});
+    }
+  }, [user, myProfile, currentWeekId, todayKey]);
+
+  // Recordatorio el lunes si aún no se han fijado/bloqueado los objetivos de la semana
+  const showMondayGoalsReminder = Boolean(
+    user &&
+      myProfile &&
+      isMondayToday &&
+      myProfile.goalsLockedWeekId !== currentWeekId &&
+      dismissedMondayGoalsWeek !== currentWeekId
+  );
+
+  useEffect(() => {
+    if (!showMondayGoalsReminder || !user || !currentWeekId) return;
+    const storageKey = `hd_monday_goals_reminded_${user.uid}_${currentWeekId}`;
+    if (localStorage.getItem(storageKey)) return;
+    localStorage.setItem(storageKey, '1');
+
+    const titleText = 'HealthDuo · Objetivos de la semana 📅';
+    const bodyText =
+      'Hoy es lunes: revisa y bloquea tus objetivos. Si no los cambias hoy, se fijarán automáticamente con los de la semana anterior.';
+
+    if (myProfile?.pushSubscription?.endpoint) {
+      sendPushNotification({
+        subscription: myProfile.pushSubscription,
+        title: titleText,
+        body: bodyText,
+        url: '/',
+      });
+    } else if (
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification(titleText, { body: bodyText });
+      } catch {
+        // Ignorar si el navegador bloquea constructor directo
+      }
+    }
+  }, [showMondayGoalsReminder, user, currentWeekId, myProfile?.pushSubscription]);
+
   const wrappedData = useMemo(() => {
     if (!partnerProfile || !user) return null;
     const now = new Date();
@@ -1650,7 +1709,11 @@ export default function App() {
 
   const handleSaveGoals = async (newGoals) => {
     if (!user) return;
-    const isGoalsLocked = myProfile?.goalsLockedWeekId === currentWeekId;
+    const isGoalsLocked = Boolean(
+      currentWeekId &&
+        (myProfile?.goalsLockedWeekId === currentWeekId ||
+          todayKey > currentWeekId)
+    );
     if (isGoalsLocked) {
       await updateDoc(doc(db, 'users', user.uid), {
         'goals.showPeriodTracker': Boolean(newGoals.showPeriodTracker),
@@ -1666,10 +1729,11 @@ export default function App() {
   const handleLockWeeklyGoals = async (goalsToLock) => {
     if (!user) return;
     await updateDoc(doc(db, 'users', user.uid), {
-      goals: goalsToLock,
+      goals: goalsToLock || myGoals,
       goalsLockedWeekId: currentWeekId,
+      goalsAutoLockedWeekId: '',
     });
-    showToast('Objetivos fijados hasta el lunes 🔒');
+    showToast('Objetivos bloqueados para esta semana 🔒');
   };
 
   const handleSaveChartColor = async (colorId) => {
@@ -1901,6 +1965,48 @@ export default function App() {
 
         {tab === 'today' && (
           <main className="space-y-3.5 pb-28">
+            {/* Recordatorio de lunes para revisar y bloquear objetivos semanales */}
+            {showMondayGoalsReminder && !editingYesterday && (
+              <div className="bg-[#FAF0C8]/95 border border-[#E2CA6E] rounded-3xl p-4 space-y-2.5 shadow-[0_4px_16px_rgba(142,115,36,0.08)]">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6E5611] flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5" />
+                      Lunes · Objetivos de la semana
+                    </p>
+                    <p className="text-xs text-[#3E3B35] mt-1 leading-snug">
+                      Revisa y fija tus objetivos hoy. Si no los cambias, mañana se bloquearán automáticamente con los de la semana anterior.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedMondayGoalsWeek(currentWeekId)}
+                    className="w-7 h-7 rounded-full bg-white/75 flex items-center justify-center text-[#6E5611] shrink-0"
+                    aria-label="Cerrar recordatorio de lunes"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTab('profile')}
+                    className="py-2 px-3 rounded-2xl bg-white border border-[#DFC76C] text-[#1F201D] text-xs font-extrabold active:scale-95 transition-transform"
+                  >
+                    Revisar objetivos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleLockWeeklyGoals(myGoals)}
+                    className="py-2 px-3 rounded-2xl bg-[#1F201D] text-white text-xs font-extrabold active:scale-95 transition-transform"
+                  >
+                    Bloquear ya 🔒
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Recordatorio suave a las 21:30 si quedan hábitos sin registrar */}
             {showSoft2130Reminder && !editingYesterday && (
               <div className="bg-[#FAF0C8]/90 border border-[#E7D382] rounded-3xl p-3.5 flex items-start justify-between gap-2.5 shadow-[0_4px_16px_rgba(142,115,36,0.08)]">
@@ -2132,11 +2238,11 @@ export default function App() {
             )}
 
             <div>
-              <div className="flex items-center justify-between px-1 mb-2 gap-1.5">
+              <div className="flex items-center justify-between px-1 mb-2.5 gap-2">
                 <h2 className="text-sm font-extrabold text-[#1F201D]">
                   Hábitos de {activeDayLabel}
                 </h2>
-                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {activeLog.recoveryMode && (
                     <button
                       type="button"
@@ -2147,50 +2253,6 @@ export default function App() {
                       🌿 Suave ✓
                     </button>
                   )}
-
-                  {myGoals.showPeriodTracker !== false && (
-                    <button
-                      type="button"
-                      onClick={handleTogglePeriod}
-                      className={`text-[11px] font-bold px-2.5 py-1 rounded-full transition-all ${
-                        activeLog.period
-                          ? 'bg-[#EDD5E2] text-[#7A395D]'
-                          : 'bg-white border border-[#E6DFD3] text-[#6F6A61]'
-                      }`}
-                    >
-                      {activeLog.period ? 'Regla 🌸 ✓' : 'Regla 🌸'}
-                    </button>
-                  )}
-
-                  {partnerProfile && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveModal('flash')}
-                      className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#F6E6A8]/80 text-[#7A6017] flex items-center gap-1"
-                    >
-                      <Zap className="w-3 h-3" />
-                      Reto 24h
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleToggleRestDay}
-                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 transition-all ${
-                      activeLog.restDay
-                        ? 'bg-[#F6E6A8] text-[#6E5611]'
-                        : restWeekStatus.used
-                        ? 'bg-[#EFEAE0] text-[#9A948A]'
-                        : 'bg-white border border-[#E6DFD3] text-[#5E5951]'
-                    }`}
-                  >
-                    <Coffee className="w-3 h-3" />
-                    {activeLog.restDay
-                      ? 'Día libre ✓'
-                      : restWeekStatus.used
-                      ? 'Comodín usado'
-                      : 'Día libre'}
-                  </button>
 
                   <button
                     type="button"
@@ -2203,6 +2265,76 @@ export default function App() {
                   >
                     <PauseCircle className="w-3 h-3" />
                     {myActivePause ? 'En pausa' : 'Pausa'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Bloque superior: Reto 24h grande a la izquierda + Regla y Día libre (1/semana) apilados a la derecha */}
+              <div className="grid grid-cols-2 gap-2.5 mb-3 items-stretch">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (partnerProfile) {
+                      setActiveModal('flash');
+                    } else {
+                      setTab('profile');
+                    }
+                  }}
+                  className="w-full rounded-[22px] px-3.5 py-3 bg-[#F6E6A8]/90 hover:bg-[#F6E6A8] border border-[#E2CA6E] flex items-center gap-2.5 text-left active:scale-[0.98] transition-all shadow-[0_3px_12px_rgba(142,115,36,0.08)]"
+                >
+                  <div className="w-9 h-9 rounded-2xl bg-white/80 flex items-center justify-center shrink-0">
+                    <Zap className="w-4 h-4 text-[#8E7324]" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold text-[#1F201D] leading-tight">
+                      Reto 24h
+                    </p>
+                    <p className="text-[10px] font-bold text-[#7A6017] truncate mt-0.5">
+                      {partnerProfile
+                        ? `A ${partnerProfile.firstName} · ${Math.max(
+                            0,
+                            2 - myFlashUsedThisWeek
+                          )}/2`
+                        : 'Enlaza pareja'}
+                    </p>
+                  </div>
+                </button>
+
+                <div className="flex flex-col justify-between gap-1.5">
+                  {myGoals.showPeriodTracker !== false && (
+                    <button
+                      type="button"
+                      onClick={handleTogglePeriod}
+                      className={`w-full flex-1 py-1.5 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all active:scale-[0.98] ${
+                        activeLog.period
+                          ? 'bg-[#EDD5E2] border-[#DFC0D1] text-[#7A395D]'
+                          : 'bg-white border-[#E6DFD3] text-[#5E5951]'
+                      }`}
+                    >
+                      <span>{activeLog.period ? 'Regla 🌸 ✓' : 'Regla 🌸'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleToggleRestDay}
+                    title="Máximo 1 día libre por semana"
+                    className={`w-full flex-1 py-1.5 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all active:scale-[0.98] ${
+                      activeLog.restDay
+                        ? 'bg-[#F6E6A8] border-[#DFC76C] text-[#6E5611]'
+                        : restWeekStatus.used
+                        ? 'bg-[#EFEAE0] border-[#E2DDD3] text-[#9A948A]'
+                        : 'bg-white border-[#E6DFD3] text-[#5E5951]'
+                    }`}
+                  >
+                    <Coffee className="w-3 h-3 shrink-0" />
+                    <span>
+                      {activeLog.restDay
+                        ? 'Día libre ✓'
+                        : restWeekStatus.used
+                        ? 'Día libre (1/1)'
+                        : 'Día libre'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -2503,6 +2635,7 @@ export default function App() {
             myCustomHabits={myCustomHabits}
             shortcutToken={myProfile?.shortcutToken || ''}
             currentWeekId={currentWeekId}
+            todayKey={todayKey}
             activePause={myTodayPause}
             onOpenPauseModal={() => setActiveModal('pause')}
             onLinkPartner={handleLinkPartner}

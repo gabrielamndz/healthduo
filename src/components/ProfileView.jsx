@@ -36,6 +36,7 @@ export default function ProfileView({
   myCustomHabits = [],
   shortcutToken = '',
   currentWeekId = '',
+  todayKey = '',
   activePause = null,
   onOpenPauseModal,
   onLinkPartner,
@@ -70,8 +71,14 @@ export default function ProfileView({
     }
   }, [hasPush]);
 
+  const isMondayToday = Boolean(currentWeekId && todayKey === currentWeekId);
   const isGoalsLocked = Boolean(
-    currentWeekId && myProfile?.goalsLockedWeekId === currentWeekId
+    currentWeekId &&
+      (myProfile?.goalsLockedWeekId === currentWeekId ||
+        (todayKey && todayKey > currentWeekId))
+  );
+  const isAutoLockedFromLastWeek = Boolean(
+    isGoalsLocked && myProfile?.goalsAutoLockedWeekId === currentWeekId
   );
 
   const goals = myProfile?.goals || DEFAULT_GOALS;
@@ -495,13 +502,25 @@ export default function ProfileView({
           <h3 className="text-sm font-extrabold text-[#1F201D]">
             Mis objetivos personales
           </h3>
-          {isGoalsLocked && (
+          {isGoalsLocked ? (
             <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-[#1F201D] text-white inline-flex items-center gap-1 shrink-0">
               <Lock className="w-3 h-3 text-[#F6E6A8]" />
               Bloqueados hasta el lunes
             </span>
+          ) : (
+            isMondayToday && (
+              <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-[#F6E6A8] text-[#6E5611] shrink-0">
+                Lunes · Editable hoy
+              </span>
+            )
           )}
         </div>
+
+        {!isGoalsLocked && isMondayToday && (
+          <div className="bg-[#FAF0C8]/90 border border-[#E7D382] rounded-2xl p-3 text-[11px] text-[#5B460B] leading-relaxed">
+            📅 <strong>Hoy es lunes:</strong> revisa y fija tus objetivos para esta semana. Si no los bloqueas hoy, mañana se bloquearán automáticamente con los de la semana anterior.
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -642,7 +661,9 @@ export default function ProfileView({
           <div className="bg-[#FAF7F2] border border-[#E6DFD3] rounded-2xl p-3 text-xs font-semibold text-[#6F6A61] flex items-center gap-2">
             <Lock className="w-4 h-4 shrink-0 text-[#8E7324]" />
             <span>
-              Objetivos fijados esta semana. Se desbloquearán automáticamente el lunes.
+              {isAutoLockedFromLastWeek
+                ? 'Objetivos bloqueados automáticamente con los de la semana anterior. Se desbloquearán el próximo lunes.'
+                : 'Objetivos fijados esta semana. Se desbloquearán automáticamente el lunes.'}
             </span>
           </div>
         ) : (
