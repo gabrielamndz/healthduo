@@ -16,7 +16,7 @@ import {
   Footprints,
   Lock,
   Camera,
-  RotateCcw,
+  Sparkles,
 } from 'lucide-react';
 import {
   CORE_HABITS,
@@ -24,8 +24,8 @@ import {
   AVATAR_PRESETS,
   getHabitWeeklyTarget,
 } from '../utils/habits';
-import { subscribeDeviceToPush } from '../utils/push';
 import { compressImageToDataUrl } from '../utils/images';
+import { subscribeDeviceToPush } from '../utils/push';
 import UserAvatar from './UserAvatar';
 
 export default function ProfileView({
@@ -36,8 +36,7 @@ export default function ProfileView({
   currentWeekId = '',
   onLinkPartner,
   onSaveGoals,
-  onLockGoalsForWeek,
-  onTogglePeriodTracker,
+  onLockWeeklyGoals,
   onSaveAvatar,
   onSavePushSubscription,
   onTestPush,
@@ -49,17 +48,9 @@ export default function ProfileView({
   const [copied, setCopied] = useState(false);
   const [copiedShortcut, setCopiedShortcut] = useState(false);
 
-  // Selector de foto / avatar
-  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarErr, setAvatarErr] = useState('');
-
-  // Confirmación de bloqueo semanal
-  const [confirmLockOpen, setConfirmLockOpen] = useState(false);
-
-  const isGoalsLocked = Boolean(
-    currentWeekId && myProfile?.goalsLockedWeekId === currentWeekId
-  );
 
   const hasPush = Boolean(myProfile?.pushSubscription?.endpoint);
   const partnerHasPush = Boolean(partnerProfile?.pushSubscription?.endpoint);
@@ -75,6 +66,10 @@ export default function ProfileView({
     }
   }, [hasPush]);
 
+  const isGoalsLocked = Boolean(
+    currentWeekId && myProfile?.goalsLockedWeekId === currentWeekId
+  );
+
   const goals = myProfile?.goals || DEFAULT_GOALS;
   const [stepsGoal, setStepsGoal] = useState(goals.stepsGoal || 10000);
   const [screenLimitHours, setScreenLimitHours] = useState(
@@ -86,8 +81,9 @@ export default function ProfileView({
   const [sleepHoursGoal, setSleepHoursGoal] = useState(
     goals.sleepHoursGoal || 8
   );
-  const showPeriodTracker = goals.showPeriodTracker !== false;
-
+  const [showPeriodTracker, setShowPeriodTracker] = useState(
+    goals.showPeriodTracker !== false
+  );
   const [weeklyFreq, setWeeklyFreq] = useState(() => {
     const init = {};
     for (const h of CORE_HABITS) {
@@ -104,6 +100,7 @@ export default function ProfileView({
       setScreenLimitHours(g.screenLimitHours ?? 4);
       setSleepBedtime(g.sleepBedtime || '23:30');
       setSleepHoursGoal(g.sleepHoursGoal || 8);
+      setShowPeriodTracker(g.showPeriodTracker !== false);
       const nextFreq = {};
       for (const h of [...CORE_HABITS, ...myCustomHabits]) {
         nextFreq[h.id] = getHabitWeeklyTarget(h, g);
@@ -111,47 +108,6 @@ export default function ProfileView({
       setWeeklyFreq(nextFreq);
     }
   }, [myProfile, myCustomHabits]);
-
-  const buildGoalsPayload = () => ({
-    stepsGoal: Math.max(1000, Number(stepsGoal) || 10000),
-    screenLimitHours: Math.max(0.5, Number(screenLimitHours) || 4),
-    sleepBedtime: sleepBedtime || '23:30',
-    sleepHoursGoal: Math.max(4, Number(sleepHoursGoal) || 8),
-    showPeriodTracker,
-    weeklyFreq,
-  });
-
-  const handleAvatarFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingAvatar(true);
-    setAvatarErr('');
-    try {
-      const dataUrl = await compressImageToDataUrl(file, 240, 0.72);
-      await onSaveAvatar({ type: 'photo', value: dataUrl });
-      setAvatarPickerOpen(false);
-    } catch (err) {
-      console.error('Error comprimiendo avatar:', err);
-      setAvatarErr('No se pudo procesar la foto. Prueba con otra imagen.');
-    } finally {
-      setUploadingAvatar(false);
-      e.target.value = '';
-    }
-  };
-
-  const handleSelectPresetAvatar = async (preset) => {
-    await onSaveAvatar({
-      type: 'preset',
-      emoji: preset.emoji,
-      bg: preset.bg,
-    });
-    setAvatarPickerOpen(false);
-  };
-
-  const handleResetAvatar = async () => {
-    await onSaveAvatar(null);
-    setAvatarPickerOpen(false);
-  };
 
   const handleCopy = () => {
     if (!myProfile?.inviteCode) return;
@@ -161,17 +117,45 @@ export default function ProfileView({
   };
 
   const appOrigin =
-    typeof window !== 'undefined'
-      ? window.location.origin
-      : 'https://healthduo.vercel.app';
-  const shortcutApiUrl = `${appOrigin}/api/steps?token=${
-    shortcutToken || 'TU_TOKEN'
-  }&pasos=`;
+    typeof window !== 'undefined' ? window.location.origin : 'https://healthduo.vercel.app';
+  const shortcutApiUrl = `${appOrigin}/api/steps?token=${shortcutToken || 'TU_TOKEN'}&pasos=`;
 
   const handleCopyShortcut = () => {
     navigator.clipboard?.writeText(shortcutApiUrl);
     setCopiedShortcut(true);
     setTimeout(() => setCopiedShortcut(false), 2000);
+  };
+
+  const handleAvatarFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAvatarErr('');
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 240, 0.72);
+      await onSaveAvatar({ type: 'photo', value: dataUrl });
+      setShowAvatarPicker(false);
+    } catch (err) {
+      setAvatarErr(err.message || 'No se pudo procesar la foto.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handlePickPresetAvatar = async (preset) => {
+    setAvatarErr('');
+    await onSaveAvatar({
+      type: 'preset',
+      emoji: preset.emoji,
+      bg: preset.bg,
+    });
+    setShowAvatarPicker(false);
+  };
+
+  const handleResetInitialsAvatar = async () => {
+    setAvatarErr('');
+    await onSaveAvatar({ type: 'initials' });
+    setShowAvatarPicker(false);
   };
 
   const handleLinkSubmit = async (e) => {
@@ -226,6 +210,15 @@ export default function ProfileView({
     setTestLoading(false);
   };
 
+  const buildGoalsPayload = () => ({
+    stepsGoal: Math.max(1000, Number(stepsGoal) || 10000),
+    screenLimitHours: Math.max(0.5, Number(screenLimitHours) || 4),
+    sleepBedtime: sleepBedtime || '23:30',
+    sleepHoursGoal: Math.max(4, Number(sleepHoursGoal) || 8),
+    showPeriodTracker,
+    weeklyFreq,
+  });
+
   const handleGoalsSubmit = async (e) => {
     e.preventDefault();
     if (isGoalsLocked) return;
@@ -234,108 +227,114 @@ export default function ProfileView({
     setTimeout(() => setSavedToast(false), 2200);
   };
 
-  const handleConfirmLockGoals = async () => {
+  const handleLockGoalsClick = async () => {
     if (isGoalsLocked) return;
-    await onLockGoalsForWeek(buildGoalsPayload());
-    setConfirmLockOpen(false);
+    await onLockWeeklyGoals(buildGoalsPayload());
+  };
+
+  const handleTogglePeriodSetting = async () => {
+    const nextVal = !showPeriodTracker;
+    setShowPeriodTracker(nextVal);
+    if (isGoalsLocked) {
+      await onSaveGoals({
+        ...goals,
+        showPeriodTracker: nextVal,
+      });
+    }
   };
 
   const allHabitsForFreq = [...CORE_HABITS, ...myCustomHabits];
+  const currentAvatar = myProfile?.avatar;
 
   return (
     <div className="space-y-4 pb-28">
-      {/* 1. Datos de cuenta + Foto de perfil o Avatar */}
-      <div className="bg-white/95 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
+      {/* 1. Datos de cuenta + Foto de perfil / Avatar */}
+      <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => setShowAvatarPicker((prev) => !prev)}
+            className="relative shrink-0 group active:scale-95 transition-transform"
+            aria-label="Cambiar foto o avatar"
+          >
+            <UserAvatar profile={myProfile} size="lg" />
+            <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#1F201D] text-white border-2 border-white flex items-center justify-center shadow-sm">
+              <Camera className="w-3 h-3" />
+            </span>
+          </button>
+
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-extrabold text-[#1F201D] truncate">
+              {myProfile?.firstName} {myProfile?.lastName}
+            </h3>
+            <p className="text-xs text-[#6F6A61] truncate">{myProfile?.email}</p>
             <button
               type="button"
-              onClick={() => setAvatarPickerOpen((v) => !v)}
-              className="relative group shrink-0 active:scale-95 transition-transform"
-              aria-label="Cambiar foto o avatar"
+              onClick={() => setShowAvatarPicker((prev) => !prev)}
+              className="mt-1.5 text-[11px] font-bold text-[#5B7A56] inline-flex items-center gap-1"
             >
-              <UserAvatar profile={myProfile} size="lg" />
-              <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#1F201D] text-white border-2 border-white flex items-center justify-center shadow-sm">
-                <Camera className="w-3 h-3" />
-              </span>
+              <Sparkles className="w-3 h-3" />
+              {showAvatarPicker ? 'Cerrar selector' : 'Cambiar foto o avatar'}
             </button>
-            <div className="min-w-0">
-              <h3 className="text-base font-extrabold text-[#1F201D] truncate">
-                {myProfile?.firstName} {myProfile?.lastName}
-              </h3>
-              <p className="text-xs text-[#6F6A61] truncate">
-                {myProfile?.email}
-              </p>
-              <button
-                type="button"
-                onClick={() => setAvatarPickerOpen((v) => !v)}
-                className="text-[11px] font-bold text-[#8A6F4E] mt-1 inline-flex items-center gap-1"
-              >
-                {avatarPickerOpen ? 'Cerrar selector' : 'Cambiar foto / avatar'}
-              </button>
-            </div>
           </div>
         </div>
 
-        {/* Drawer para subir foto o elegir avatar */}
-        {avatarPickerOpen && (
-          <div className="pt-3.5 border-t border-[#F0EAE0] space-y-3.5">
-            <div className="flex items-center gap-2">
-              <label className="flex-1 py-2.5 px-3.5 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-transform">
-                {uploadingAvatar ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Comprimiendo...
-                  </>
-                ) : (
-                  <>
-                    <Camera className="w-4 h-4" />
-                    Subir foto de perfil
-                  </>
-                )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleAvatarFileChange}
-                  disabled={uploadingAvatar}
-                  className="hidden"
-                />
-              </label>
-
-              {myProfile?.avatar && (
-                <button
-                  type="button"
-                  onClick={handleResetAvatar}
-                  className="py-2.5 px-3 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-[11px] font-bold text-[#5E5951] flex items-center gap-1"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Iniciales
-                </button>
+        {showAvatarPicker && (
+          <div className="pt-3 border-t border-[#F0EAE0] space-y-3">
+            <label className="w-full py-2.5 px-3.5 rounded-2xl bg-[#FAF7F2] border border-dashed border-[#CFC7B9] text-xs font-bold text-[#1F201D] flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-transform">
+              {avatarBusy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Subiendo foto...
+                </>
+              ) : (
+                <>
+                  <Camera className="w-4 h-4 text-[#5B7A56]" />
+                  Subir foto de perfil
+                </>
               )}
-            </div>
-
-            {avatarErr && (
-              <p className="text-xs font-semibold text-[#9E2A2B]">{avatarErr}</p>
-            )}
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarFile}
+                className="hidden"
+                disabled={avatarBusy}
+              />
+            </label>
 
             <div>
-              <p className="text-[11px] font-bold text-[#6F6A61] mb-2">
-                O elige un avatar
-              </p>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold text-[#6F6A61]">
+                  O elige un avatar pastel
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResetInitialsAvatar}
+                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                    !currentAvatar || currentAvatar.type === 'initials'
+                      ? 'bg-[#1F201D] text-white border-[#1F201D]'
+                      : 'bg-[#FAF7F2] text-[#6F6A61] border-[#E6DFD3]'
+                  }`}
+                >
+                  Iniciales
+                </button>
+              </div>
+
               <div className="grid grid-cols-5 gap-2">
                 {AVATAR_PRESETS.map((preset) => {
                   const selected =
-                    myProfile?.avatar?.type === 'preset' &&
-                    myProfile?.avatar?.emoji === preset.emoji;
+                    currentAvatar?.type === 'preset' &&
+                    currentAvatar?.emoji === preset.emoji;
                   return (
                     <button
                       key={preset.id}
                       type="button"
-                      onClick={() => handleSelectPresetAvatar(preset)}
+                      onClick={() => handlePickPresetAvatar(preset)}
+                      title={preset.label}
                       className={`h-11 rounded-2xl flex items-center justify-center text-xl border-2 transition-transform active:scale-95 ${
                         selected
                           ? 'border-[#1F201D] scale-105 shadow-sm'
-                          : 'border-black/5'
+                          : 'border-transparent'
                       }`}
                       style={{ backgroundColor: preset.bg }}
                     >
@@ -345,6 +344,12 @@ export default function ProfileView({
                 })}
               </div>
             </div>
+
+            {avatarErr && (
+              <p className="text-[11px] font-semibold text-[#9E2A2B]">
+                {avatarErr}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -359,7 +364,7 @@ export default function ProfileView({
         </div>
 
         {partnerProfile ? (
-          <div className="bg-white/90 rounded-2xl p-3.5 flex items-center gap-3">
+          <div className="bg-white/85 rounded-2xl p-4 flex items-center gap-3">
             <UserAvatar profile={partnerProfile} size="md" />
             <div className="min-w-0">
               <p className="text-sm font-extrabold text-[#1F201D] truncate">
@@ -372,7 +377,7 @@ export default function ProfileView({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="bg-white/90 rounded-2xl p-3.5">
+            <div className="bg-white/85 rounded-2xl p-3.5">
               <p className="text-[11px] font-semibold text-[#7B756C] mb-1">
                 Tu código de invitación (compártelo con tu pareja):
               </p>
@@ -433,28 +438,22 @@ export default function ProfileView({
         )}
       </div>
 
-      {/* 3. Objetivos personales + Frecuencia semanal (bloqueables por semana) */}
+      {/* 3. Objetivos personales + Bloqueo manual semanal + Seguimiento menstrual */}
       <form
         onSubmit={handleGoalsSubmit}
-        className="bg-white/95 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4"
+        className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4"
       >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-extrabold text-[#1F201D]">
             Mis objetivos personales
           </h3>
           {isGoalsLocked && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-[#E6EFE3] text-[#3D6A37]">
-              <Lock className="w-3 h-3" />
+            <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-[#1F201D] text-white inline-flex items-center gap-1 shrink-0">
+              <Lock className="w-3 h-3 text-[#F6E6A8]" />
               Bloqueados hasta el lunes
             </span>
           )}
         </div>
-
-        {isGoalsLocked && (
-          <div className="rounded-2xl p-3 bg-[#FAF7F2] border border-[#EDE7DC] text-[11px] text-[#5E5951] leading-relaxed">
-            Tus objetivos están fijados para esta semana y se desbloquearán automáticamente el lunes. Durante la semana solo pueden variar por <strong>multas de pasos</strong> o <strong>retos 24h</strong>.
-          </div>
-        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -469,7 +468,7 @@ export default function ProfileView({
               disabled={isGoalsLocked}
               value={screenLimitHours}
               onChange={(e) => setScreenLimitHours(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#EDE7DC] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
           <div>
@@ -483,7 +482,7 @@ export default function ProfileView({
               disabled={isGoalsLocked}
               value={stepsGoal}
               onChange={(e) => setStepsGoal(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#EDE7DC] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
         </div>
@@ -498,7 +497,7 @@ export default function ProfileView({
               disabled={isGoalsLocked}
               value={sleepBedtime}
               onChange={(e) => setSleepBedtime(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#EDE7DC] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
           <div>
@@ -513,15 +512,40 @@ export default function ProfileView({
               disabled={isGoalsLocked}
               value={sleepHoursGoal}
               onChange={(e) => setSleepHoursGoal(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#EDE7DC] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
+        </div>
+
+        {/* Opción seguimiento semana de menstruación (siempre editable) */}
+        <div className="bg-[#FAF7F2] rounded-2xl p-3.5 border border-[#EDE7DC] flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold text-[#1F201D]">
+              Mostrar botón «Semana de regla 🌸»
+            </p>
+            <p className="text-[11px] text-[#8C877E]">
+              Permite marcarla en Hoy y verla en el mapa mensual
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleTogglePeriodSetting}
+            className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 ${
+              showPeriodTracker ? 'bg-[#1F201D]' : 'bg-[#DDD6C9]'
+            }`}
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                showPeriodTracker ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
         </div>
 
         {/* Frecuencia semanal individual */}
         <div className="pt-3 border-t border-[#F0EAE0] space-y-2.5">
           <div className="flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-[#1F201D]" />
+            <Calendar className="w-3.5 h-3.5 text-[#5B7A56]" />
             <h4 className="text-xs font-extrabold text-[#1F201D]">
               Mi frecuencia semanal (días / semana)
             </h4>
@@ -566,94 +590,47 @@ export default function ProfileView({
           </div>
         </div>
 
-        {/* Botones de guardar y fijar (solo visibles mientras no estén bloqueados) */}
-        {!isGoalsLocked && (
+        {isGoalsLocked ? (
+          <div className="bg-[#FAF7F2] border border-[#E6DFD3] rounded-2xl p-3 text-xs font-semibold text-[#6F6A61] flex items-center gap-2">
+            <Lock className="w-4 h-4 shrink-0 text-[#8E7324]" />
+            <span>
+              Objetivos fijados esta semana. Se desbloquearán automáticamente el lunes.
+            </span>
+          </div>
+        ) : (
           <div className="space-y-2 pt-1">
             <button
               type="submit"
-              className="w-full py-3 rounded-2xl bg-[#FAF7F2] border border-[#DDD6C9] text-[#1F201D] text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
+              className="w-full py-3 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-2"
             >
               <Save className="w-4 h-4" />
-              {savedToast ? '¡Cambios guardados! ✓' : 'Guardar cambios'}
+              {savedToast ? '¡Objetivos guardados! ✓' : 'Guardar mis objetivos'}
             </button>
 
-            {!confirmLockOpen ? (
-              <button
-                type="button"
-                onClick={() => setConfirmLockOpen(true)}
-                className="w-full py-3 rounded-2xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                Fijar objetivos de la semana 🔒
-              </button>
-            ) : (
-              <div className="rounded-2xl p-3.5 bg-[#FAF0C8]/75 border border-[#E9D793] space-y-2.5">
-                <p className="text-xs font-bold text-[#6E5611] leading-snug">
-                  Se guardarán estos valores y quedarán bloqueados hasta el próximo lunes sin opción de desbloqueo. ¿Confirmar?
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmLockOpen(false)}
-                    className="px-3.5 py-2 rounded-xl bg-white text-[#6F6A61] text-xs font-bold"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmLockGoals}
-                    className="flex-1 py-2 rounded-xl bg-[#1F201D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <Lock className="w-3.5 h-3.5" />
-                    Sí, fijar hasta el lunes
-                  </button>
-                </div>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={handleLockGoalsClick}
+              className="w-full py-3 rounded-2xl bg-[#F6E6A8]/85 border border-[#DFC76C] text-[#5B460B] text-xs font-extrabold flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Fijar objetivos de la semana 🔒
+            </button>
           </div>
         )}
       </form>
 
-      {/* 4. Preferencia de seguimiento menstrual (siempre editable aunque los objetivos estén bloqueados) */}
-      <div className="bg-white/95 rounded-[28px] p-4 border border-[#EDE7DC] flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-extrabold text-[#1F201D]">
-            Mostrar botón «Semana de regla 🌸»
-          </p>
-          <p className="text-[11px] text-[#8C877E]">
-            Siempre editable · permite marcarla en Hoy y verla en el mapa mensual
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onTogglePeriodTracker(!showPeriodTracker)}
-          className="w-12 h-7 rounded-full transition-colors p-1 shrink-0"
-          style={{
-            backgroundColor: showPeriodTracker ? '#1F201D' : '#DDD6C9',
-          }}
-          aria-label="Activar o desactivar seguimiento menstrual"
-        >
-          <span
-            className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-              showPeriodTracker ? 'translate-x-5' : 'translate-x-0'
-            }`}
-          />
-        </button>
-      </div>
-
-      {/* 5. Token personal para Atajo automático de Apple Salud (23:55) */}
-      <div className="bg-white/95 rounded-[28px] p-5 border border-[#EDE7DC] space-y-2.5">
+      {/* 4. Token personal para Atajo automático de Apple Salud (23:55) */}
+      <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-2.5">
         <div className="flex items-center gap-2">
-          <Footprints className="w-4 h-4 text-[#1F201D]" />
+          <Footprints className="w-4 h-4 text-[#4F6E8E]" />
           <h3 className="text-sm font-extrabold text-[#1F201D]">
             Automatización pasos Apple Salud (23:55)
           </h3>
         </div>
         <p className="text-[11px] text-[#6F6A61] leading-relaxed">
-          Copia esta URL con tu token personal y úsala en Atajos con la acción{' '}
-          <strong>Obtener contenido de URL</strong> para mandar tus pasos en segundo plano sin abrir la app:
+          Copia esta URL con tu token personal y úsala en Atajos con la acción <strong>Obtener contenido de URL</strong> para mandar tus pasos en segundo plano sin abrir la app:
         </p>
-        <div className="flex items-center gap-2 p-2.5 rounded-2xl bg-[#FAF7F2] border border-[#EDE7DC]">
+        <div className="flex items-center gap-2 bg-[#FAF7F2] p-2.5 rounded-2xl border border-[#E6DFD3]">
           <code className="text-[10px] flex-1 truncate font-mono text-[#1F201D]">
             {shortcutApiUrl}
           </code>
@@ -668,7 +645,7 @@ export default function ProfileView({
         </div>
       </div>
 
-      {/* 6. Notificaciones Push (al final y plegable una vez configuradas) */}
+      {/* 5. Notificaciones Push (al final y plegable una vez configuradas) */}
       <div className="bg-[#DCE4EC]/55 rounded-[28px] border border-[#CBD8E4] overflow-hidden">
         <button
           type="button"
@@ -677,9 +654,9 @@ export default function ProfileView({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             {hasPush ? (
-              <BellRing className="w-4 h-4 shrink-0 text-[#1F201D]" />
+              <BellRing className="w-4 h-4 text-[#4F6E8E] shrink-0" />
             ) : (
-              <Bell className="w-4 h-4 shrink-0 text-[#1F201D]" />
+              <Bell className="w-4 h-4 text-[#4F6E8E] shrink-0" />
             )}
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-[#1F201D]">
@@ -703,21 +680,21 @@ export default function ProfileView({
               {hasPush ? 'Activas' : 'Desactivadas'}
             </span>
             {showPushSettings ? (
-              <ChevronUp className="w-4 h-4 text-[#1F201D]" />
+              <ChevronUp className="w-4 h-4 text-[#4F6E8E]" />
             ) : (
-              <ChevronDown className="w-4 h-4 text-[#1F201D]" />
+              <ChevronDown className="w-4 h-4 text-[#4F6E8E]" />
             )}
           </div>
         </button>
 
         {showPushSettings && (
-          <div className="px-5 pb-5 space-y-3 border-t border-black/5 pt-3">
+          <div className="px-5 pb-5 space-y-3 border-t border-[#CBD8E4]/70 pt-3">
             <p className="text-xs text-[#4C5C6E] leading-relaxed">
               Recibe un aviso en la pantalla bloqueada cada vez que tu pareja complete un hábito, confiese un capricho, ponga una multa o te envíe ánimos.
             </p>
 
             {partnerProfile && (
-              <p className="text-[11px] font-semibold text-[#4C5C6E]">
+              <p className="text-[11px] font-semibold text-[#5E6D7E]">
                 Estado de {partnerProfile.firstName}:{' '}
                 {partnerHasPush
                   ? 'notificaciones activadas ✓'
@@ -776,7 +753,7 @@ export default function ProfileView({
         )}
       </div>
 
-      {/* 7. Cerrar sesión */}
+      {/* 6. Cerrar sesión */}
       <button
         onClick={onLogout}
         className="w-full py-3.5 rounded-2xl bg-white border border-[#E6DFD3] text-[#9E2A2B] text-xs font-bold flex items-center justify-center gap-2"

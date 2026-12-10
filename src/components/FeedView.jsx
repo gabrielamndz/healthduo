@@ -1,246 +1,220 @@
 import React from 'react';
-import { Camera, Clock, Scale, CheckCircle2, Flag } from 'lucide-react';
 import {
-  FEED_REACTIONS,
-  FINE_LEVELS,
-  extractSlipLabel,
-} from '../utils/habits';
-import {
-  formatTimeAgo,
-  formatTimeHHMM,
-  formatHoursRemaining,
-} from '../utils/dates';
+  Bell,
+  Camera,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
+import { FEED_REACTIONS } from '../utils/habits';
+import { formatTimeAgo, formatHoursRemaining } from '../utils/dates';
+
+function formatFineResolutionLabel(resolution) {
+  const steps = Number(resolution?.steps) || 2000;
+  const level =
+    resolution?.level ||
+    (steps >= 3000 ? 2 : steps === 1500 ? 1 : null);
+  const whenPart = resolution?.whenLabel ? ` para ${resolution.whenLabel}` : '';
+  const levelPart = level ? `Nivel ${level} ` : '';
+  return `🚩 Multa ${levelPart}(+${steps.toLocaleString('es-ES')} pasos${whenPart}) puesta por ${resolution.byName}`;
+}
 
 export default function FeedView({
-  notifications = [],
+  notifications,
   proofs = [],
   myUid,
-  todayKey,
-  nowTick = Date.now(),
   onToggleReaction,
   onResolveSlip,
   onOpenPhoto,
 }) {
-  const currentHour = new Date(nowTick).getHours();
-
-  const findProof = (proofId) => {
-    if (!proofId) return null;
-    return proofs.find((p) => p.id === proofId) || null;
-  };
-
-  const formatResolutionText = (res) => {
-    if (!res) return '';
-    if (res.type === 'forgive') {
-      return `Perdonado por ${res.byName || 'tu pareja'} 😇`;
-    }
-    const stepsStr = (res.steps || 0).toLocaleString('es-ES');
-    const levelStr = res.level ? ` Nivel ${res.level}` : '';
-    const whenStr = res.whenLabel ? ` para ${res.whenLabel}` : '';
-    return `Multa${levelStr} (+${stepsStr} pasos${whenStr}) puesta por ${res.byName || 'tu pareja'}`;
-  };
+  const proofById = {};
+  for (const p of proofs) {
+    proofById[p.id] = p;
+  }
 
   return (
     <div className="space-y-4 pb-28">
-      {/* Tira de Pruebas! 24h */}
+      {/* 1. Pruebas! (24h) */}
       {proofs.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-sm font-extrabold text-[#1F201D]">Pruebas!</h2>
-            <span className="text-[10px] font-semibold text-[#8C877E]">
-              Desaparecen en 24h
+        <div className="bg-white/90 rounded-[28px] p-4 border border-[#EDE7DC]">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-extrabold text-[#1F201D] flex items-center gap-1.5">
+              <Camera className="w-4 h-4 text-[#5B7A56]" />
+              Pruebas!
+            </h3>
+            <span className="text-[11px] font-semibold text-[#8C877E]">
+              Pulsa para ampliar
             </span>
           </div>
-          <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
             {proofs.map((proof) => (
               <button
                 key={proof.id}
                 type="button"
                 onClick={() => onOpenPhoto(proof)}
-                className="w-28 shrink-0 bg-white rounded-3xl p-1.5 border border-[#EDE7DC] text-left active:scale-95 transition-transform"
+                className="relative w-24 h-28 rounded-2xl overflow-hidden shrink-0 border border-[#E6DFD3] active:scale-95 transition-transform"
               >
-                <div className="relative w-full h-24 rounded-2xl overflow-hidden bg-[#EFEAE0]">
-                  <img
-                    src={proof.imageData}
-                    alt={proof.caption}
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute top-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-black/60 text-white">
+                <img
+                  src={proof.imageData}
+                  alt={proof.caption}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-1.5 text-left">
+                  <p className="text-[10px] font-extrabold text-white truncate">
+                    {proof.senderName}
+                  </p>
+                  <p className="text-[9px] text-white/80 flex items-center gap-0.5">
+                    <Clock className="w-2.5 h-2.5" />
                     {formatHoursRemaining(proof.expiresAt)}
-                  </span>
+                  </p>
                 </div>
-                <p className="text-[11px] font-extrabold text-[#1F201D] truncate mt-1.5 px-1">
-                  {proof.senderUid === myUid ? 'Tú' : proof.senderName}
-                </p>
-                <p className="text-[10px] text-[#7B756C] truncate px-1 flex items-center gap-1">
-                  <Camera className="w-2.5 h-2.5 shrink-0" />
-                  {proof.caption}
-                </p>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {/* Tablón Actividad (limpieza automática cada 24h) */}
+      {/* 2. Historial en vivo */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-sm font-extrabold text-[#1F201D]">Actividad</h2>
-          <span className="text-[10px] font-semibold text-[#8C877E] flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            Se limpia cada 24h
-          </span>
+          <h3 className="text-sm font-extrabold text-[#1F201D]">
+            Actividad
+          </h3>
         </div>
 
         {notifications.length === 0 ? (
-          <div className="bg-white/90 rounded-[28px] p-6 border border-[#EDE7DC] text-center space-y-1.5">
-            <p className="text-sm font-extrabold text-[#1F201D]">
-              Sin actividad en las últimas 24h
+          <div className="bg-white/70 rounded-[28px] p-8 border border-[#EDE7DC] text-center">
+            <Bell className="w-8 h-8 text-[#C5BEB2] mx-auto mb-2" />
+            <p className="text-sm font-bold text-[#1F201D]">
+              Todavía no hay actividad
             </p>
-            <p className="text-xs text-[#7B756C]">
-              Cuando completéis hábitos, confeséis algún capricho o os enviéis ánimos aparecerá aquí al instante.
+            <p className="text-xs text-[#8C877E] mt-1">
+              Completa un hábito hoy para estrenar el pique.
             </p>
           </div>
         ) : (
-          notifications.map((notif) => {
-            const isMine = notif.senderUid === myUid;
-            const tsMs = notif._tsMs || notif.createdAtMs || Date.now();
-            const linkedProof = findProof(notif.proofId);
-            const isSlip = notif.type === 'slip';
-            const canJudge = isSlip && !isMine && !notif.resolution;
-            const fineAppliesTomorrow =
-              currentHour >= 18 ||
-              (Boolean(notif.dateKey) && Boolean(todayKey) && notif.dateKey !== todayKey);
+          notifications.map((n) => {
+            const isMine = n.senderUid === myUid;
+            const linkedProof = n.proofId ? proofById[n.proofId] : null;
+            const isSlip = n.type === 'slip';
+            const reactions = n.reactions || {};
 
             return (
               <div
-                key={notif.id}
-                className={`rounded-[24px] p-4 border space-y-2.5 ${
-                  canJudge
-                    ? 'bg-[#FDF4F3] border-[#EFCBC6]'
-                    : notif.type === 'fine'
-                    ? 'bg-[#FCE8E6]/65 border-[#EFCBC6]'
-                    : notif.type === 'flash'
-                    ? 'bg-[#FAF0C8]/55 border-[#E9D793]'
-                    : notif.type === 'cheer'
-                    ? 'bg-[#F6E6EE]/55 border-[#E7C9D9]'
-                    : 'bg-white/95 border-[#EDE7DC]'
+                key={n.id}
+                className={`rounded-3xl p-4 border space-y-2.5 ${
+                  n.type === 'cheer'
+                    ? 'bg-[#EDD5E2]/55 border-[#E5C6D7]'
+                    : isSlip
+                    ? 'bg-[#F2DDD0]/60 border-[#E8C9B7]'
+                    : n.type === 'fine'
+                    ? 'bg-[#FCE8E6]/75 border-[#F3C5C0]'
+                    : isMine
+                    ? 'bg-white/90 border-[#EDE7DC]'
+                    : 'bg-[#DCE5D8]/60 border-[#CFDDC9]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs leading-relaxed text-[#1F201D]">
-                    <span className="font-extrabold">
-                      {isMine ? 'Tú' : notif.senderName}
-                    </span>{' '}
-                    <span className="text-[#45413B]">{notif.message}</span>
+                  <p className="text-sm text-[#1F201D] leading-snug">
+                    <strong className="font-extrabold">
+                      {isMine ? 'Tú' : n.senderName}
+                    </strong>{' '}
+                    {n.message}
                   </p>
-                  <span className="text-[10px] font-semibold text-[#8C877E] shrink-0 mt-0.5">
-                    {formatTimeAgo(tsMs)}
+                  <span className="text-[10px] font-semibold text-[#7B756C] shrink-0 mt-0.5">
+                    {formatTimeAgo(n.createdAt)}
                   </span>
                 </div>
 
-                {/* Foto prueba enlazada */}
+                {/* Prueba vinculada */}
                 {linkedProof && (
                   <button
                     type="button"
                     onClick={() => onOpenPhoto(linkedProof)}
-                    className="w-full flex items-center gap-2.5 bg-white/80 border border-[#EDE7DC] rounded-2xl p-2 text-left active:scale-[0.99] transition-transform"
+                    className="relative w-full h-36 rounded-2xl overflow-hidden border border-black/10 block"
                   >
                     <img
                       src={linkedProof.imageData}
                       alt={linkedProof.caption}
-                      className="w-12 h-12 rounded-xl object-cover shrink-0"
+                      className="w-full h-full object-cover"
                     />
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-extrabold text-[#1F201D] truncate">
-                        Ver prueba adjunta
-                      </p>
-                      <p className="text-[10px] text-[#7B756C] truncate">
-                        {linkedProof.caption} · caduca en {formatHoursRemaining(linkedProof.expiresAt)}
-                      </p>
-                    </div>
+                    <span className="absolute bottom-2 right-2 text-[10px] font-bold bg-black/65 text-white px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {formatHoursRemaining(linkedProof.expiresAt)}
+                    </span>
                   </button>
                 )}
 
-                {/* Resolución de pecado (2 niveles + Perdonar + corte 18:00) */}
-                {canJudge && (
-                  <div className="bg-white/85 rounded-2xl p-3 border border-[#EFCBC6] space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#9E2A2B] flex items-center gap-1">
-                        <Scale className="w-3 h-3" />
-                        Juicio pendiente · «{extractSlipLabel(notif)}» ({formatTimeHHMM(tsMs)})
+                {/* Botones de Perdonar / Multa Nivel 1 (+1.500) / Multa Nivel 2 (+3.000) */}
+                {isSlip && !isMine && !n.resolution && (
+                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onResolveSlip(n, 'forgive')}
+                      className="py-2 px-1.5 rounded-2xl bg-white/90 border border-[#DCE5D8] text-[#3D6A37] text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
+                    >
+                      <span className="flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        Perdonar
                       </span>
-                    </div>
-                    <p className="text-[10px] font-semibold text-[#7B756C]">
-                      {fineAppliesTomorrow
-                        ? 'Pasadas las 18:00 (o de ayer): la multa pasará a mañana.'
-                        : 'Antes de las 18:00: la multa suma a los pasos de hoy.'}
-                    </p>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onResolveSlip(notif, 'forgive')}
-                        className="py-2 px-2 rounded-xl bg-[#E6EFE3] text-[#3D6A37] text-[11px] font-extrabold active:scale-95 transition-transform"
-                      >
-                        Perdonar 😇
-                      </button>
-                      {FINE_LEVELS.map((lvl) => (
-                        <button
-                          key={lvl.action}
-                          type="button"
-                          onClick={() => onResolveSlip(notif, lvl.action)}
-                          className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold active:scale-95 transition-transform ${
-                            lvl.level === 1
-                              ? 'bg-[#FCE8E6] text-[#9E2A2B]'
-                              : 'bg-[#9E2A2B] text-white'
-                          }`}
-                        >
-                          +{lvl.steps.toLocaleString('es-ES')} {lvl.flag}
-                        </button>
-                      ))}
-                    </div>
+                      <span className="text-[10px] font-bold mt-0.5">😇</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResolveSlip(n, 'fine1')}
+                      className="py-2 px-1.5 rounded-2xl bg-[#1F201D] text-white text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
+                    >
+                      <span>Nivel 1</span>
+                      <span className="text-[10px] font-bold text-[#F6E6A8] mt-0.5">
+                        +1.500 pasos 🚩
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResolveSlip(n, 'fine2')}
+                      className="py-2 px-1.5 rounded-2xl bg-[#9E2A2B] text-white text-[11px] font-extrabold flex flex-col items-center justify-center leading-tight text-center active:scale-95 transition-transform"
+                    >
+                      <span className="flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3 text-[#F6E6A8] shrink-0" />
+                        Nivel 2
+                      </span>
+                      <span className="text-[10px] font-bold text-[#FCE8E6] mt-0.5">
+                        +3.000 pasos 🚩🚩
+                      </span>
+                    </button>
                   </div>
                 )}
 
-                {isSlip && isMine && !notif.resolution && (
-                  <div className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FAF7F2] border border-[#EDE7DC] text-[#7B756C]">
-                    <Scale className="w-3 h-3" />
-                    Esperando juicio de tu pareja
-                  </div>
-                )}
-
-                {notif.resolution && (
+                {n.resolution && (
                   <div
-                    className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-xl ${
-                      notif.resolution.type === 'forgive'
-                        ? 'bg-[#E6EFE3] text-[#3D6A37]'
+                    className={`text-[11px] font-bold px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 ${
+                      n.resolution.type === 'forgive'
+                        ? 'bg-[#DCE5D8]/80 text-[#3D6A37]'
                         : 'bg-[#FCE8E6] text-[#9E2A2B]'
                     }`}
                   >
-                    {notif.resolution.type === 'forgive' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <Flag className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>{formatResolutionText(notif.resolution)}</span>
+                    {n.resolution.type === 'forgive'
+                      ? `😇 Capricho perdonado por ${n.resolution.byName}`
+                      : formatFineResolutionLabel(n.resolution)}
                   </div>
                 )}
 
-                {/* Reacciones */}
+                {/* Reacciones rápidas */}
                 <div className="flex items-center gap-1.5 pt-0.5">
                   {FEED_REACTIONS.map((emoji) => {
-                    const users = Array.isArray(notif.reactions?.[emoji])
-                      ? notif.reactions[emoji]
+                    const users = Array.isArray(reactions[emoji])
+                      ? reactions[emoji]
                       : [];
-                    const active = users.includes(myUid);
+                    const iReacted = users.includes(myUid);
                     return (
                       <button
                         key={emoji}
                         type="button"
-                        onClick={() => onToggleReaction(notif.id, emoji)}
-                        className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 border transition-all active:scale-95 ${
-                          active
-                            ? 'bg-[#1F201D] text-white border-[#1F201D]'
-                            : 'bg-[#FAF7F2] text-[#5E5951] border-[#EDE7DC]'
+                        onClick={() => onToggleReaction(n.id, emoji)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-all active:scale-95 ${
+                          iReacted
+                            ? 'bg-[#1F201D] text-white'
+                            : 'bg-white/70 border border-[#E6DFD3] text-[#5E5951]'
                         }`}
                       >
                         <span>{emoji}</span>

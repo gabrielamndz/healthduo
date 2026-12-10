@@ -1,32 +1,52 @@
 import React from 'react';
 
-const SIZE_MAP = {
-  xs: { box: 'w-7 h-7 rounded-xl', text: 'text-[10px]', emoji: 'text-sm' },
-  sm: { box: 'w-9 h-9 rounded-2xl', text: 'text-xs', emoji: 'text-base' },
-  md: { box: 'w-11 h-11 rounded-2xl', text: 'text-sm', emoji: 'text-xl' },
-  lg: { box: 'w-14 h-14 rounded-2xl', text: 'text-lg', emoji: 'text-2xl' },
+const SIZE_CLASSES = {
+  xs: {
+    box: 'w-6 h-6 text-[10px]',
+    emoji: 'text-xs leading-none',
+  },
+  sm: {
+    box: 'w-8 h-8 text-xs',
+    emoji: 'text-base leading-none',
+  },
+  md: {
+    box: 'w-11 h-11 text-sm',
+    emoji: 'text-xl leading-none',
+  },
+  lg: {
+    box: 'w-16 h-16 text-xl',
+    emoji: 'text-3xl leading-none',
+  },
 };
 
 export default function UserAvatar({
   profile,
+  avatar: avatarProp,
+  firstName: firstNameProp,
+  lastName: lastNameProp,
   size = 'md',
+  variant = 'default',
   className = '',
-  fallbackInitials = 'HD',
 }) {
-  const dims = SIZE_MAP[size] || SIZE_MAP.md;
-  const avatar = profile?.avatar;
-  const first = profile?.firstName?.[0] || '';
-  const last = profile?.lastName?.[0] || '';
-  const initials = (first + last || fallbackInitials).toUpperCase();
+  const avatar = avatarProp !== undefined ? avatarProp : profile?.avatar;
+  const firstName =
+    firstNameProp !== undefined ? firstNameProp : profile?.firstName || '';
+  const lastName =
+    lastNameProp !== undefined ? lastNameProp : profile?.lastName || '';
+
+  const sz = SIZE_CLASSES[size] || SIZE_CLASSES.md;
+  const initials = `${(firstName[0] || 'H').toUpperCase()}${
+    lastName[0] ? lastName[0].toUpperCase() : firstName[1] ? '' : 'D'
+  }`;
 
   if (avatar?.type === 'photo' && avatar?.value) {
     return (
       <div
-        className={`${dims.box} overflow-hidden shrink-0 bg-[#EFEAE0] border border-black/5 ${className}`}
+        className={`${sz.box} rounded-full overflow-hidden shrink-0 border border-black/10 bg-[#EFEAE0] ${className}`}
       >
         <img
           src={avatar.value}
-          alt={profile?.firstName || 'Avatar'}
+          alt={firstName || 'Avatar'}
           className="w-full h-full object-cover"
         />
       </div>
@@ -36,18 +56,22 @@ export default function UserAvatar({
   if (avatar?.type === 'preset' && avatar?.emoji) {
     return (
       <div
-        className={`${dims.box} flex items-center justify-center shrink-0 border border-black/5 ${dims.emoji} ${className}`}
+        className={`${sz.box} rounded-full flex items-center justify-center shrink-0 border border-black/10 ${className}`}
         style={{ backgroundColor: avatar.bg || '#EFE5D8' }}
-        aria-label={profile?.firstName || 'Avatar'}
       >
-        <span className="leading-none select-none">{avatar.emoji}</span>
+        <span className={sz.emoji}>{avatar.emoji}</span>
       </div>
     );
   }
 
+  const fallbackColors =
+    variant === 'dark'
+      ? 'bg-white/15 text-white border border-white/15'
+      : 'bg-[#1F201D] text-white';
+
   return (
     <div
-      className={`${dims.box} bg-[#1F201D] text-white font-extrabold flex items-center justify-center shrink-0 ${dims.text} ${className}`}
+      className={`${sz.box} rounded-full font-extrabold flex items-center justify-center shrink-0 ${fallbackColors} ${className}`}
     >
       {initials}
     </div>

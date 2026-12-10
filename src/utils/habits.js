@@ -3,6 +3,7 @@ import {
   getRemainingWeekDaysIncluding,
   getTodayKey,
   parseDateKey,
+  formatDateKey,
 } from './dates';
 
 export const DEFAULT_WEEKLY_FREQ = {
@@ -26,113 +27,86 @@ export const PLAYER_COLORS = [
   {
     id: 'sage',
     name: 'Salvia',
-    bar: '#7FA37A',
-    dot: '#5B7A56',
-    softBg: '#E6EFE3',
-    heatmap: ['#EBF2E8', '#C6DBC0', '#95BA8C', '#5B8454'],
+    bar: '#8FB289',
+    heatmap: ['#E6EFE4', '#BED4BA', '#8FB289', '#5B7A56'],
   },
   {
     id: 'rose',
     name: 'Rosa',
-    bar: '#CE8EB2',
-    dot: '#8C5374',
-    softBg: '#F6E6EE',
-    heatmap: ['#F6E8F0', '#E5BFD4', '#CE92B4', '#94567A'],
+    bar: '#CE92B4',
+    heatmap: ['#F3E2EC', '#E2B8D0', '#CE92B4', '#9E5B82'],
   },
   {
     id: 'sky',
     name: 'Cielo',
-    bar: '#82A4C7',
-    dot: '#4F6E8E',
-    softBg: '#E4ECF4',
-    heatmap: ['#E7EFF7', '#BED4EA', '#88ABD0', '#4E7298'],
+    bar: '#88A7C7',
+    heatmap: ['#E3ECF5', '#B7CEE4', '#88A7C7', '#4F6E8E'],
   },
   {
     id: 'peach',
     name: 'Melocotón',
-    bar: '#DC9A78',
-    dot: '#9C6245',
-    softBg: '#F7E7DD',
-    heatmap: ['#F8ECE5', '#ECC8B4', '#DC9D7B', '#A36342'],
+    bar: '#DE9D7C',
+    heatmap: ['#F7E6DD', '#EBC1AC', '#DE9D7C', '#A66343'],
   },
   {
     id: 'lavender',
     name: 'Lavanda',
-    bar: '#A996D1',
-    dot: '#66548F',
-    softBg: '#ECE6F8',
-    heatmap: ['#EFEBF9', '#D2C5EE', '#AA96D6', '#6C5899'],
+    bar: '#A896D4',
+    heatmap: ['#ECE7F8', '#CFC3EB', '#A896D4', '#6B589C'],
   },
   {
-    id: 'mustard',
-    name: 'Mostaza',
-    bar: '#D9B95B',
-    dot: '#8E7324',
-    softBg: '#FAF0C8',
-    heatmap: ['#FBF4D9', '#EFE0A0', '#DBC062', '#9A7D24'],
+    id: 'mint',
+    name: 'Menta',
+    bar: '#78B8B0',
+    heatmap: ['#E0F2F0', '#B0DCD6', '#78B8B0', '#417F77'],
   },
 ];
 
-export function getPlayerColor(id, fallbackId = 'sage') {
-  return (
-    PLAYER_COLORS.find((c) => c.id === id) ||
-    PLAYER_COLORS.find((c) => c.id === fallbackId) ||
-    PLAYER_COLORS[0]
-  );
+export function getPlayerColor(id) {
+  return PLAYER_COLORS.find((c) => c.id === id) || null;
 }
 
-export function resolveCoupleChartColors(myProfile, partnerProfile) {
-  const rawMine = myProfile?.chartColor || null;
-  const rawPartner = partnerProfile?.chartColor || null;
+export function resolveCoupleChartColors(myColorId, partnerColorId) {
+  const defaultMe = PLAYER_COLORS[0];
+  const defaultPartner = PLAYER_COLORS[1];
 
-  let myId = rawMine;
-  if (!myId) {
-    myId = rawPartner === 'sage' ? 'rose' : 'sage';
+  let me = getPlayerColor(myColorId);
+  let partner = getPlayerColor(partnerColorId);
+
+  if (!me && !partner) {
+    return { myChartColor: defaultMe, partnerChartColor: defaultPartner };
   }
-
-  let partnerId = rawPartner;
-  if (!partnerId || partnerId === myId) {
-    partnerId = myId === 'rose' ? 'sage' : 'rose';
-    if (partnerId === myId) {
-      const alt = PLAYER_COLORS.find((c) => c.id !== myId);
-      partnerId = alt ? alt.id : 'sky';
-    }
+  if (me && !partner) {
+    partner =
+      me.id === defaultPartner.id
+        ? PLAYER_COLORS.find((c) => c.id !== me.id) || defaultMe
+        : defaultPartner;
+    return { myChartColor: me, partnerChartColor: partner };
   }
-
-  return {
-    myColor: getPlayerColor(myId, 'sage'),
-    partnerColor: getPlayerColor(partnerId, 'rose'),
-  };
+  if (!me && partner) {
+    me =
+      partner.id === defaultMe.id
+        ? PLAYER_COLORS.find((c) => c.id !== partner.id) || defaultPartner
+        : defaultMe;
+    return { myChartColor: me, partnerChartColor: partner };
+  }
+  if (me.id === partner.id) {
+    partner = PLAYER_COLORS.find((c) => c.id !== me.id) || defaultPartner;
+  }
+  return { myChartColor: me, partnerChartColor: partner };
 }
 
 export const AVATAR_PRESETS = [
-  { id: 'avocado', emoji: '🥑', bg: '#DCE5D8' },
-  { id: 'strawberry', emoji: '🍓', bg: '#F4DAE6' },
-  { id: 'sun', emoji: '☀️', bg: '#F6E6A8' },
-  { id: 'moon', emoji: '🌙', bg: '#E3DCF2' },
-  { id: 'runner', emoji: '🏃', bg: '#DCE4EC' },
-  { id: 'peach', emoji: '🍑', bg: '#F2DDD0' },
-  { id: 'flower', emoji: '🌸', bg: '#EDD5E2' },
-  { id: 'bear', emoji: '🧸', bg: '#EFE5D8' },
-  { id: 'cat', emoji: '🐱', bg: '#F7E7DD' },
-  { id: 'bolt', emoji: '⚡', bg: '#FAF0C8' },
-];
-
-export const FINE_LEVELS = [
-  {
-    level: 1,
-    action: 'fine1',
-    label: 'Nivel 1',
-    steps: 1500,
-    flag: '🚩',
-  },
-  {
-    level: 2,
-    action: 'fine2',
-    label: 'Nivel 2',
-    steps: 3000,
-    flag: '🚩🚩',
-  },
+  { id: 'bear', emoji: '🐻', bg: '#EFE5D8', label: 'Osito' },
+  { id: 'bunny', emoji: '🐰', bg: '#EDD5E2', label: 'Conejito' },
+  { id: 'frog', emoji: '🐸', bg: '#DCE5D8', label: 'Ranita' },
+  { id: 'fox', emoji: '🦊', bg: '#F2DDD0', label: 'Zorrito' },
+  { id: 'koala', emoji: '🐨', bg: '#DCE4EC', label: 'Koala' },
+  { id: 'cat', emoji: '🐱', bg: '#F6E6A8', label: 'Gatito' },
+  { id: 'panda', emoji: '🐼', bg: '#E8ECEF', label: 'Panda' },
+  { id: 'butterfly', emoji: '🦋', bg: '#E3DCF2', label: 'Mariposa' },
+  { id: 'sunflower', emoji: '🌻', bg: '#FAF0C8', label: 'Girasol' },
+  { id: 'strawberry', emoji: '🍓', bg: '#FADCE2', label: 'Fresa' },
 ];
 
 export const MEAL_SLOTS = [
@@ -282,14 +256,6 @@ export function getMoodMeta(id) {
   return MOOD_LEVELS.find((m) => m.id === id) || null;
 }
 
-export function extractSlipLabel(notif) {
-  if (!notif) return 'Un capricho';
-  if (notif.slipText) return notif.slipText;
-  const match = notif.message?.match(/"([^"]+)"/);
-  if (match && match[1]) return match[1];
-  return notif.message || 'Un capricho';
-}
-
 export function computeEatProgressFromMeals(rawMeals = {}) {
   const meals = {
     desayuno: Boolean(rawMeals.desayuno),
@@ -397,16 +363,6 @@ export function isHabitDone(habitId, log, goals = DEFAULT_GOALS, extraStepsFine 
     case 'screen':
       return Boolean(log.screen?.done);
     case 'sleep':
-      if (
-        log.sleep?.hours !== undefined &&
-        log.sleep?.hours !== null &&
-        log.sleep?.hours !== ''
-      ) {
-        const hrs = Number(log.sleep.hours);
-        if (!Number.isNaN(hrs)) {
-          return hrs >= (Number(goals.sleepHoursGoal) || 8);
-        }
-      }
       return Boolean(log.sleep?.done);
     default:
       return Boolean(log.custom?.[habitId]);
@@ -599,15 +555,14 @@ export function computeAutoCorrelations({
   for (const k of keys) {
     const log = myLogs[k];
     if (!log) continue;
-    const sleepDone = isHabitDone('sleep', log, myGoals);
     const hasActivity =
       getEatProgress(log).count > 0 ||
       log.sport?.done ||
       (log.steps?.count || 0) > 0 ||
-      sleepDone;
+      log.sleep?.done;
     if (!hasActivity) continue;
 
-    if (sleepDone) {
+    if (log.sleep?.done) {
       sleepYesDays += 1;
       if (log.sport?.done) sleepYesSport += 1;
     } else {
@@ -628,8 +583,8 @@ export function computeAutoCorrelations({
     }
   }
 
-  const goodMoodScores = [];
-  const lowMoodScores = [];
+  let goodMoodScores = [];
+  let lowMoodScores = [];
   for (const k of keys) {
     const log = myLogs[k];
     if (!log?.mood) continue;
@@ -689,7 +644,7 @@ export function computeAutoCorrelations({
     const log = myLogs[k];
     if (log?.screen?.done) {
       screenOkDays += 1;
-      if (isHabitDone('sleep', log, myGoals)) screenOkSleepOk += 1;
+      if (log.sleep?.done) screenOkSleepOk += 1;
     }
   }
   if (screenOkDays >= 4 && insights.length < 3) {
