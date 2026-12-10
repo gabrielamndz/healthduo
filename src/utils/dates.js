@@ -1,58 +1,48 @@
+export function parseDateKey(dateKey) {
+  if (!dateKey || typeof dateKey !== 'string') return new Date();
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+export function formatDateKey(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function getTodayKey() {
   return formatDateKey(new Date());
 }
 
-export function getYesterdayKey(todayKey = getTodayKey()) {
-  const dt = parseDateKey(todayKey);
-  dt.setDate(dt.getDate() - 1);
-  return formatDateKey(dt);
+export function getYesterdayKey(dateKey = getTodayKey()) {
+  const d = parseDateKey(dateKey);
+  d.setDate(d.getDate() - 1);
+  return formatDateKey(d);
 }
 
-export function formatDateKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+export function getTomorrowKey(dateKey = getTodayKey()) {
+  const d = parseDateKey(dateKey);
+  d.setDate(d.getDate() + 1);
+  return formatDateKey(d);
 }
 
-export function parseDateKey(key) {
-  const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d);
+export function getDaysAgoKey(days, fromKey = getTodayKey()) {
+  const d = parseDateKey(fromKey);
+  d.setDate(d.getDate() - days);
+  return formatDateKey(d);
 }
 
-export function getDaysAgoKey(daysAgo) {
-  const dt = new Date();
-  dt.setDate(dt.getDate() - daysAgo);
-  return formatDateKey(dt);
-}
-
-export function getLast7Days(baseKey = getTodayKey()) {
-  const days = [];
-  const today = parseDateKey(baseKey);
-  const shortNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-  for (let i = 6; i >= 0; i--) {
-    const dt = new Date(today);
-    dt.setDate(today.getDate() - i);
-    days.push({
-      key: formatDateKey(dt),
-      label: shortNames[dt.getDay()],
-      dayNum: dt.getDate(),
-      isToday: i === 0,
-    });
-  }
-  return days;
-}
-
-// Semana calendario en España: Lunes a Domingo
 export function getWeekKeysForDate(dateKey = getTodayKey()) {
-  const dt = parseDateKey(dateKey);
-  const day = dt.getDay();
-  const diffToMonday = day === 0 ? -6 : 1 - day;
-  const monday = new Date(dt);
-  monday.setDate(dt.getDate() + diffToMonday);
+  const d = parseDateKey(dateKey);
+  const dow = d.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const diffToMonday = dow === 0 ? -6 : 1 - dow;
+  const monday = new Date(d);
+  monday.setDate(d.getDate() + diffToMonday);
 
   const keys = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 7; i += 1) {
     const cur = new Date(monday);
     cur.setDate(monday.getDate() + i);
     keys.push(formatDateKey(cur));
@@ -60,98 +50,111 @@ export function getWeekKeysForDate(dateKey = getTodayKey()) {
   return keys;
 }
 
-export function getPreviousWeekKeys(todayKey = getTodayKey()) {
-  const dt = parseDateKey(todayKey);
-  dt.setDate(dt.getDate() - 7);
-  return getWeekKeysForDate(formatDateKey(dt));
+export function getPreviousWeekKeys(dateKey = getTodayKey()) {
+  const currentWeek = getWeekKeysForDate(dateKey);
+  const prevSunday = getYesterdayKey(currentWeek[0]);
+  return getWeekKeysForDate(prevSunday);
 }
 
 export function getRemainingWeekDaysIncluding(dateKey = getTodayKey()) {
-  const weekKeys = getWeekKeysForDate(dateKey);
-  const idx = weekKeys.indexOf(dateKey);
-  if (idx === -1) return 1;
-  return 7 - idx;
-}
-
-export function getMonthlyHeatmapGrid(baseKey = getTodayKey(), weeks = 5) {
-  const today = parseDateKey(baseKey);
-  const todayStr = formatDateKey(today);
-  const day = today.getDay();
-  const diffToMonday = day === 0 ? -6 : 1 - day;
-  const currentMonday = new Date(today);
-  currentMonday.setDate(today.getDate() + diffToMonday);
-
-  const startMonday = new Date(currentMonday);
-  startMonday.setDate(currentMonday.getDate() - (weeks - 1) * 7);
-
-  const cells = [];
-  for (let i = 0; i < weeks * 7; i++) {
-    const cur = new Date(startMonday);
-    cur.setDate(startMonday.getDate() + i);
-    const key = formatDateKey(cur);
-    cells.push({
-      key,
-      dayNum: cur.getDate(),
-      monthShort: cur.toLocaleDateString('es-ES', { month: 'short' }),
-      isFuture: key > todayStr,
-      isToday: key === todayStr,
-    });
-  }
-  return cells;
+  const d = parseDateKey(dateKey);
+  const dow = d.getDay(); // 0=Sun -> 1 day left; 1=Mon -> 7 days left
+  return dow === 0 ? 1 : 8 - dow;
 }
 
 export function formatNiceToday() {
-  return new Date().toLocaleDateString('es-ES', {
+  const now = new Date();
+  return now.toLocaleDateString('es-ES', {
     weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
-}
-
-export function formatShortDate(key) {
-  const dt = parseDateKey(key);
-  return dt.toLocaleDateString('es-ES', {
-    weekday: 'short',
     day: 'numeric',
     month: 'short',
   });
 }
 
-export function formatTimeAgo(timestamp) {
-  if (!timestamp) return 'ahora';
-  const date = timestamp?.toDate ? timestamp.toDate() : new Date(timestamp);
-  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-  if (diffSec < 60) return 'ahora';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `hace ${diffMin} min`;
-  const diffH = Math.floor(diffMin / 60);
-  if (diffH < 24) return `hace ${diffH} h`;
-  const diffD = Math.floor(diffH / 24);
-  return `hace ${diffD} d`;
+export function formatShortDate(dateKey) {
+  const d = parseDateKey(dateKey);
+  return d.toLocaleDateString('es-ES', {
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+export function formatTimeHHMM(input) {
+  if (!input) return '';
+  const d =
+    typeof input === 'number'
+      ? new Date(input)
+      : input?.toDate
+      ? input.toDate()
+      : new Date(input);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function formatTimeAgo(ms) {
+  if (!ms) return '';
+  const diff = Math.max(0, Date.now() - ms);
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'Ahora';
+  if (mins < 60) return `Hace ${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `Hace ${hours}h`;
+  return 'Hace 1d';
 }
 
 export function formatHoursRemaining(expiresAtMs) {
   if (!expiresAtMs) return '';
-  const diffMs = Math.max(0, expiresAtMs - Date.now());
-  const hrs = Math.ceil(diffMs / (1000 * 60 * 60));
-  if (hrs <= 1) return '< 1h';
-  return `${hrs}h`;
+  const diff = Math.max(0, expiresAtMs - Date.now());
+  const totalMins = Math.ceil(diff / 60000);
+  if (totalMins <= 0) return 'Caducado';
+  if (totalMins < 60) return `${totalMins}m`;
+  const hours = Math.ceil(totalMins / 60);
+  return `${hours}h`;
 }
 
-export function generateInviteCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = 'HD-';
-  for (let i = 0; i < 4; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+export function getMonthCalendarCells(year, monthIndex) {
+  const firstDay = new Date(year, monthIndex, 1);
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const startDow = firstDay.getDay(); // 0=Sun..6=Sat
+  const leadingEmpty = startDow === 0 ? 6 : startDow - 1; // Monday-first
+
+  const cells = [];
+  for (let i = 0; i < leadingEmpty; i += 1) {
+    cells.push(null);
   }
-  return code;
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const d = new Date(year, monthIndex, day);
+    cells.push({
+      day,
+      dateKey: formatDateKey(d),
+    });
+  }
+  return cells;
+}
+
+export function formatMonthTitle(year, monthIndex) {
+  const d = new Date(year, monthIndex, 1);
+  return d.toLocaleDateString('es-ES', {
+    month: 'long',
+    year: 'numeric',
+  });
 }
 
 export function generateShortcutToken() {
-  const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let tok = 'hdt_';
-  for (let i = 0; i < 20; i++) {
-    tok += chars[Math.floor(Math.random() * chars.length)];
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let out = '';
+  const bytes = new Uint8Array(24);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i += 1) {
+      out += chars[bytes[i] % chars.length];
+    }
+  } else {
+    for (let i = 0; i < 24; i += 1) {
+      out += chars[Math.floor(Math.random() * chars.length)];
+    }
   }
-  return tok;
+  return out;
 }

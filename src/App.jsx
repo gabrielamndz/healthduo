@@ -37,16 +37,19 @@ import {
   RotateCcw,
   BookOpen,
   Pencil,
+  Scale,
 } from 'lucide-react';
 import { auth, db } from './firebase';
 import {
   getTodayKey,
   getYesterdayKey,
+  getTomorrowKey,
   getDaysAgoKey,
   getWeekKeysForDate,
   getPreviousWeekKeys,
   formatNiceToday,
   formatShortDate,
+  formatTimeHHMM,
   formatHoursRemaining,
   generateShortcutToken,
 } from './utils/dates';
@@ -54,7 +57,10 @@ import {
   CORE_HABITS,
   MEAL_SLOTS,
   DEFAULT_GOALS,
-  getProfileTheme,
+  FINE_LEVELS,
+  resolveCoupleChartColors,
+  getPlayerColor,
+  extractSlipLabel,
   getEatProgress,
   isHabitDone,
   calculateDayScore,
@@ -149,6 +155,7 @@ export default function App() {
   }, []);
 
   const yesterdayKey = useMemo(() => getYesterdayKey(todayKey), [todayKey]);
+  const tomorrowKey = useMemo(() => getTomorrowKey(todayKey), [todayKey]);
   const activeDayKey = editingYesterday ? yesterdayKey : todayKey;
   const activeDayLabel = editingYesterday ? 'ayer' : 'hoy';
   const currentWeekKeys = useMemo(() => getWeekKeysForDate(todayKey), [todayKey]);
@@ -159,7 +166,7 @@ export default function App() {
 
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3000);
+    setTimeout(() => setToast(''), 3200);
   };
 
   useEffect(() => {
@@ -227,7 +234,12 @@ export default function App() {
         if (data.lastDate && typeof data.lastSteps === 'number') {
           const existing = myLogs[data.lastDate]?.steps?.count || 0;
           if (data.lastSteps > existing) {
-            const goal = myProfile.goals?.stepsGoal || 10000;
+            const extraFine = getFineStepsForUserOnDate(
+              fines,
+              user.uid,
+              data.lastDate
+            );
+            const goal = (myProfile.goals?.stepsGoal || 10000) + extraFine;
             await setDoc(
               doc(db, 'users', user.uid, 'dailyLogs', data.lastDate),
               {
@@ -242,7 +254,7 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, [user, myProfile?.shortcutToken, myLogs]);
+  }, [user, myProfile?.shortcutToken, myLogs, fines]);
 
   useEffect(() => {
     if (!user) return;
@@ -406,6 +418,17 @@ export default function App() {
     });
   }, [rawNotifications, nowTick]);
 
+  // Pecados pendientes de juicio (para tarjeta superior en Hoy)
+  const pendingSlips = useMemo(() => {
+    if (!user) return [];
+    return notifications.filter(
+      (n) =>
+        n.type === 'slip' &&
+        n.senderUid !== user.uid &&
+        !n.resolution
+    );
+  }, [notifications, user]);
+
   useEffect(() => {
     if (!couple?.id) {
       setFines([]);
@@ -554,7 +577,8 @@ export default function App() {
     value,
     notifyMessage,
     photoData = null,
-    notifType = 'habit'
+    notifType = 'habit',
+    notifExtra = {}
   ) => {
     if (!user) return;
     let proofId = null;
@@ -581,7 +605,10 @@ export default function App() {
       await pushNotification(
         `${notifyMessage}${suffix}`,
         notifType,
-        proofId ? { proofId } : {}
+        {
+          ...notifExtra,
+          ...(proofId ? { proofId } : {}),
+        }
       );
       showToast('¡Guardado y avisado a tu pareja!');
     }
@@ -593,7 +620,8 @@ export default function App() {
       nextEatValue,
       `confesó un pecado: "${slipText}" 🍪`,
       null,
-      'slip'
+      'slip',
+      { slipText }
     );
   };
 
@@ -677,11 +705,14 @@ export default function App() {
 
   const myGoals = myProfile?.goals || DEFAULT_GOALS;
   const partnerGoals = partnerProfile?.goals || DEFAULT_GOALS;
-  const myProfileTheme = getProfileTheme(myProfile?.profileColor);
 
   const myActiveFineSteps = useMemo(
     () => getFineStepsForUserOnDate(fines, user?.uid, activeDayKey),
     [fines, user?.uid, activeDayKey]
+  );
+  const myTomorrowFineSteps = useMemo(
+    () => getFineStepsForUserOnDate(fines, user?.uid, tomorrowKey),
+    [fines, user?.uid, tomorrowKey]
   );
   const partnerActiveFineSteps = useMemo(
     () => getFineStepsForUserOnDate(fines, partnerUid, activeDayKey),
@@ -1181,38 +1212,64 @@ export default function App() {
     });
   };
 
+  // Resolución de pecados v10: Perdonar / Nivel 1 (+1.500) / Nivel 2 (+3.000) + corte 18:00
   const handleResolveSlip = async (notif, action) => {
-    if (!couple?.id || !user || !myProfile) return;
+    if (!couple?.id || !user || !myProfile || !notif) return;
     const byName = myProfile.firstName || 'Tu pareja';
+
+    if (action === 'forgive') {
+      await updateDoc(doc(db, 'couples', couple.id, 'notifications', notif.id), {
+        resolution: {
+          type: 'forgive',
+          byName,
+          steps: 0,
+          at: Date.now(),
+        },
+      });
+      await pushNotification('ha perdonado tu pecado 😇💚', 'cheer');
+      showToast('Pecado perdonado 😇');
+      return;
+    }
+
+    const levelMeta =
+      FINE_LEVELS.find((l) => l.action === action) || FINE_LEVELS[0];
+    const currentHour = new Date().getHours();
+    const slipDate = notif.dateKey || todayKey;
+    const isForToday = currentHour < 18 && slipDate === todayKey;
+    const targetDate = isForToday ? todayKey : getTomorrowKey(todayKey);
+    const whenLabel = isForToday ? 'hoy' : 'mañana';
 
     await updateDoc(doc(db, 'couples', couple.id, 'notifications', notif.id), {
       resolution: {
-        type: action,
+        type: 'fine',
+        level: levelMeta.level,
         byName,
-        steps: action === 'fine' ? 2000 : 0,
+        steps: levelMeta.steps,
+        targetDate,
+        whenLabel,
         at: Date.now(),
       },
     });
 
-    if (action === 'fine') {
-      const targetDate = notif.dateKey || todayKey;
-      await addDoc(collection(db, 'couples', couple.id, 'fines'), {
-        date: targetDate,
-        targetUid: notif.senderUid,
-        steps: 2000,
-        byUid: user.uid,
-        byName,
-        createdAt: serverTimestamp(),
-      });
-      await pushNotification(
-        'te ha puesto una multa de +2.000 pasos por el pecado 🚩👟',
-        'fine'
-      );
-      showToast('Multa de +2.000 pasos aplicada 🚩');
-    } else {
-      await pushNotification('ha perdonado tu pecado 😇💚', 'cheer');
-      showToast('Pecado perdonado 😇');
-    }
+    await addDoc(collection(db, 'couples', couple.id, 'fines'), {
+      date: targetDate,
+      targetUid: notif.senderUid,
+      steps: levelMeta.steps,
+      level: levelMeta.level,
+      whenLabel,
+      byUid: user.uid,
+      byName,
+      createdAt: serverTimestamp(),
+    });
+
+    const stepsFormatted = levelMeta.steps.toLocaleString('es-ES');
+    await pushNotification(
+      `te ha puesto una multa Nivel ${levelMeta.level} (+${stepsFormatted} pasos para ${whenLabel}) por el pecado ${levelMeta.flag}👟`,
+      'fine'
+    );
+    showToast(
+      `Multa Nivel ${levelMeta.level} (+${stepsFormatted} pasos para ${whenLabel}) aplicada 🚩`
+    );
   };
 
   const handleLinkPartner = async (code) => {
@@ -1220,7 +1277,10 @@ export default function App() {
       return { ok: false, message: 'Espera un momento a que cargue tu perfil.' };
     }
     if (code === myProfile.inviteCode) {
-      return { ok: false, message: 'Ese es tu propio código. Introduce el de tu pareja.' };
+      return {
+        ok: false,
+        message: 'Ese es tu propio código. Introduce el de tu pareja.',
+      };
     }
     try {
       const codeRef = doc(db, 'inviteCodes', code);
@@ -1230,7 +1290,10 @@ export default function App() {
       }
       const data = snap.data();
       if (data.used) {
-        return { ok: false, message: 'Ese código ya está enlazado a otra pareja.' };
+        return {
+          ok: false,
+          message: 'Ese código ya está enlazado a otra pareja.',
+        };
       }
 
       const coupleDoc = await addDoc(collection(db, 'couples'), {
@@ -1273,15 +1336,60 @@ export default function App() {
 
   const handleSaveGoals = async (newGoals) => {
     if (!user) return;
+    if (myProfile?.goalsLockedWeekId === currentWeekId) {
+      showToast('Tus objetivos están bloqueados hasta el lunes 🔒');
+      return;
+    }
     await updateDoc(doc(db, 'users', user.uid), { goals: newGoals });
     showToast('Objetivos actualizados ✓');
   };
 
-  const handleSaveProfileColor = async (themeId) => {
+  const handleLockGoalsForWeek = async (newGoals) => {
     if (!user) return;
-    await updateDoc(doc(db, 'users', user.uid), { profileColor: themeId });
-    const chosen = getProfileTheme(themeId);
-    showToast(`Color de perfil: ${chosen.name}`);
+    if (myProfile?.goalsLockedWeekId === currentWeekId) return;
+    await updateDoc(doc(db, 'users', user.uid), {
+      goals: newGoals,
+      goalsLockedWeekId: currentWeekId,
+    });
+    showToast('Objetivos fijados hasta el lunes 🔒');
+  };
+
+  const handleTogglePeriodTracker = async (nextVal) => {
+    if (!user) return;
+    await updateDoc(doc(db, 'users', user.uid), {
+      'goals.showPeriodTracker': Boolean(nextVal),
+    });
+    showToast(
+      nextVal
+        ? 'Botón «Regla 🌸» activado'
+        : 'Botón «Regla 🌸» ocultado'
+    );
+  };
+
+  const handleSaveAvatar = async (avatarValue) => {
+    if (!user) return;
+    await updateDoc(doc(db, 'users', user.uid), {
+      avatar: avatarValue,
+    });
+    showToast(
+      avatarValue?.type === 'photo'
+        ? 'Foto de perfil guardada ✓'
+        : avatarValue?.type === 'preset'
+        ? 'Avatar actualizado ✓'
+        : 'Avatar restablecido a iniciales'
+    );
+  };
+
+  const handleSaveChartColor = async (colorId) => {
+    if (!user) return;
+    const { partnerColor } = resolveCoupleChartColors(myProfile, partnerProfile);
+    if (partnerProfile && partnerColor.id === colorId) {
+      showToast(`Ese color ya lo usa ${partnerProfile.firstName}`);
+      return;
+    }
+    await updateDoc(doc(db, 'users', user.uid), { chartColor: colorId });
+    const chosen = getPlayerColor(colorId);
+    showToast(`Color de gráficas: ${chosen.name}`);
   };
 
   const handleSavePushSubscription = async (subscription) => {
@@ -1378,6 +1486,7 @@ export default function App() {
   const myEatProg = getEatProgress(activeLog);
   const partnerEatProg = getEatProgress(partnerActiveLog);
   const savedNote = activeLog.note || '';
+  const currentHour = new Date(nowTick).getHours();
 
   const getCoreStatusText = (id) => {
     if (id === 'eat') {
@@ -1401,27 +1510,28 @@ export default function App() {
       return `Máx. ${myGoals.screenLimitHours}h/día`;
     }
     if (id === 'sleep') {
+      const goalHrs = Number(myGoals.sleepHoursGoal) || 8;
+      if (
+        activeLog.sleep?.hours !== undefined &&
+        activeLog.sleep?.hours !== null &&
+        activeLog.sleep?.hours !== ''
+      ) {
+        const met = Number(activeLog.sleep.hours) >= goalHrs;
+        return `${activeLog.sleep.hours}h / ${goalHrs}h${met ? ' ✓' : ''}`;
+      }
       if (activeLog.sleep?.checkedInAt)
-        return `Dormir ${activeLog.sleep.checkedInAt} ✓`;
-      if (activeLog.sleep?.done)
-        return activeLog.sleep.hours
-          ? `${activeLog.sleep.hours}h dormidas ✓`
-          : 'Cumplido ✓';
-      return `Meta ${myGoals.sleepBedtime}`;
+        return `Dormir ${activeLog.sleep.checkedInAt}${activeLog.sleep.done ? ' ✓' : ''}`;
+      if (activeLog.sleep?.done) return 'Cumplido ✓';
+      return `Meta ${myGoals.sleepBedtime} · ${goalHrs}h`;
     }
     return '';
   };
 
   return (
-    <div
-      className="min-h-screen text-[#1F201D] transition-colors duration-300"
-      style={{
-        backgroundColor: tab === 'profile' ? myProfileTheme.pageBg : '#FAF7F2',
-      }}
-    >
+    <div className="min-h-screen bg-[#FAF7F2] text-[#1F201D]">
       <div className="max-w-md mx-auto px-4 safe-top">
         {toast && (
-          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#1F201D] text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap">
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#1F201D] text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap max-w-[92vw] truncate">
             {toast}
           </div>
         )}
@@ -1496,6 +1606,86 @@ export default function App() {
 
         {tab === 'today' && (
           <main className="space-y-3.5 pb-28">
+            {/* Tarjeta destacada: ⚖️ Juicio pendiente (v10) */}
+            {pendingSlips.length > 0 && (
+              <div className="bg-[#FDF4F3] border border-[#EFCBC6] rounded-[28px] p-4 shadow-[0_6px_22px_rgba(158,42,43,0.07)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Scale className="w-4 h-4 text-[#9E2A2B]" />
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#9E2A2B]">
+                      ⚖️ Juicio pendiente
+                    </span>
+                  </div>
+                  {pendingSlips.length > 1 && (
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#9E2A2B] text-white">
+                      {pendingSlips.length}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2.5">
+                  {pendingSlips.map((slip) => {
+                    const tsMs = slip._tsMs || slip.createdAtMs || nowTick;
+                    const slipTime = formatTimeHHMM(tsMs);
+                    const slipLabel = extractSlipLabel(slip);
+                    const fineAppliesTomorrow =
+                      currentHour >= 18 ||
+                      (Boolean(slip.dateKey) && slip.dateKey !== todayKey);
+
+                    return (
+                      <div
+                        key={slip.id}
+                        className="bg-white/90 rounded-2xl p-3 border border-[#F2D5D1] space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-xs font-bold text-[#1F201D] leading-snug">
+                            <span className="font-extrabold">
+                              {slip.senderName}
+                            </span>{' '}
+                            confesó «{slipLabel}»
+                            {slipTime ? ` (${slipTime})` : ''}
+                          </p>
+                          <span className="text-[10px] font-semibold text-[#8C877E] shrink-0">
+                            {formatHoursRemaining(slip.expiresAt)}
+                          </span>
+                        </div>
+
+                        <p className="text-[10px] font-semibold text-[#7B756C]">
+                          {fineAppliesTomorrow
+                            ? 'Pasadas las 18:00 (o de ayer): la multa suma mañana.'
+                            : 'Antes de las 18:00: la multa suma a los pasos de hoy.'}
+                        </p>
+
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleResolveSlip(slip, 'forgive')}
+                            className="py-2 px-2 rounded-xl bg-[#E6EFE3] text-[#3D6A37] text-[11px] font-extrabold active:scale-95 transition-transform"
+                          >
+                            Perdonar 😇
+                          </button>
+                          {FINE_LEVELS.map((lvl) => (
+                            <button
+                              key={lvl.action}
+                              type="button"
+                              onClick={() => handleResolveSlip(slip, lvl.action)}
+                              className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold active:scale-95 transition-transform ${
+                                lvl.level === 1
+                                  ? 'bg-[#FCE8E6] text-[#9E2A2B]'
+                                  : 'bg-[#9E2A2B] text-white'
+                              }`}
+                            >
+                              +{lvl.steps.toLocaleString('es-ES')} {lvl.flag}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <MoodSelector
               selectedMood={activeLog.mood}
               onSelectMood={handleSelectMood}
@@ -1514,6 +1704,7 @@ export default function App() {
               todayLog={activeLog}
               goals={myGoals}
               todayFineSteps={myActiveFineSteps}
+              partnerProfile={partnerProfile}
               partnerName={partnerProfile?.firstName}
               partnerScore={partnerScoreObj.score}
               partnerIsRestDay={partnerScoreObj.isRestDay}
@@ -1737,6 +1928,15 @@ export default function App() {
                           </span>
                         )}
 
+                        {habit.id === 'steps' &&
+                          myActiveFineSteps === 0 &&
+                          !editingYesterday &&
+                          myTomorrowFineSteps > 0 && (
+                            <span className="inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FAF0C8] text-[#7A6017]">
+                              Mañana +{myTomorrowFineSteps.toLocaleString('es-ES')} 🚩
+                            </span>
+                          )}
+
                         {weekProg.isFlexibleRest && !done && (
                           <p className="text-[10px] font-semibold text-[#5B7A56] mt-0.5">
                             {weekProg.weeklyGoalMet
@@ -1858,7 +2058,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* 6. Nuevo recuadro de Nota del día (estilo diario cálido) */}
+            {/* Recuadro de Nota del día */}
             <div className="bg-[#F4ECE1]/85 rounded-[26px] p-4 border border-[#E6DAC9] shadow-[0_4px_18px_rgba(31,32,29,0.03)]">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2">
@@ -1973,6 +2173,7 @@ export default function App() {
             onAcceptWeeklyBet={handleAcceptWeeklyBet}
             onToggleChallengeDone={handleToggleChallengeDone}
             onOpenWrapped={() => setActiveModal('wrapped')}
+            onSaveChartColor={handleSaveChartColor}
           />
         )}
 
@@ -1981,6 +2182,8 @@ export default function App() {
             notifications={notifications}
             proofs={proofs}
             myUid={user.uid}
+            todayKey={todayKey}
+            nowTick={nowTick}
             onToggleReaction={handleToggleReaction}
             onResolveSlip={handleResolveSlip}
             onOpenPhoto={setViewerProof}
@@ -1993,9 +2196,12 @@ export default function App() {
             partnerProfile={partnerProfile}
             myCustomHabits={myCustomHabits}
             shortcutToken={myProfile?.shortcutToken || ''}
+            currentWeekId={currentWeekId}
             onLinkPartner={handleLinkPartner}
             onSaveGoals={handleSaveGoals}
-            onSaveProfileColor={handleSaveProfileColor}
+            onLockGoalsForWeek={handleLockGoalsForWeek}
+            onTogglePeriodTracker={handleTogglePeriodTracker}
+            onSaveAvatar={handleSaveAvatar}
             onSavePushSubscription={handleSavePushSubscription}
             onTestPush={handleTestPush}
             onLogout={() => signOut(auth)}
@@ -2080,6 +2286,7 @@ export default function App() {
           log={activeLog}
           goals={myGoals}
           fineSteps={myActiveFineSteps}
+          tomorrowFineSteps={editingYesterday ? 0 : myTomorrowFineSteps}
           shortcutToken={myProfile?.shortcutToken || ''}
           onSave={(val, msg) => updateDayField('steps', val, msg)}
           onClose={() => setActiveModal(null)}

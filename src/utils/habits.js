@@ -3,7 +3,6 @@ import {
   getRemainingWeekDaysIncluding,
   getTodayKey,
   parseDateKey,
-  formatDateKey,
 } from './dates';
 
 export const DEFAULT_WEEKLY_FREQ = {
@@ -23,96 +22,118 @@ export const DEFAULT_GOALS = {
   weeklyFreq: DEFAULT_WEEKLY_FREQ,
 };
 
-export const PROFILE_THEMES = [
+export const PLAYER_COLORS = [
   {
-    id: 'classic',
-    name: 'Crema',
-    swatch: '#EFE5D8',
-    pageBg: '#FAF7F2',
-    cardBg: '#FFFFFF',
-    cardBorder: '#EDE7DC',
-    accentBg: '#1F201D',
-    accentText: '#FFFFFF',
-    softBg: '#FAF7F2',
-    softText: '#6F6A61',
+    id: 'sage',
+    name: 'Salvia',
+    bar: '#7FA37A',
+    dot: '#5B7A56',
+    softBg: '#E6EFE3',
+    heatmap: ['#EBF2E8', '#C6DBC0', '#95BA8C', '#5B8454'],
   },
   {
     id: 'rose',
     name: 'Rosa',
-    swatch: '#EDD5E2',
-    pageBg: '#FBF3F7',
-    cardBg: '#F6E6EE',
-    cardBorder: '#E7C9D9',
-    accentBg: '#8C5374',
-    accentText: '#FFFFFF',
-    softBg: '#F9EFF4',
-    softText: '#7A4363',
-  },
-  {
-    id: 'sage',
-    name: 'Salvia',
-    swatch: '#DCE5D8',
-    pageBg: '#F3F7F1',
-    cardBg: '#E6EFE3',
-    cardBorder: '#CEDEC8',
-    accentBg: '#4E6E49',
-    accentText: '#FFFFFF',
-    softBg: '#F0F5EE',
-    softText: '#43603E',
+    bar: '#CE8EB2',
+    dot: '#8C5374',
+    softBg: '#F6E6EE',
+    heatmap: ['#F6E8F0', '#E5BFD4', '#CE92B4', '#94567A'],
   },
   {
     id: 'sky',
     name: 'Cielo',
-    swatch: '#DCE4EC',
-    pageBg: '#F2F6FA',
-    cardBg: '#E4ECF4',
-    cardBorder: '#C9D8E6',
-    accentBg: '#466482',
-    accentText: '#FFFFFF',
-    softBg: '#EEF3F8',
-    softText: '#3B5672',
+    bar: '#82A4C7',
+    dot: '#4F6E8E',
+    softBg: '#E4ECF4',
+    heatmap: ['#E7EFF7', '#BED4EA', '#88ABD0', '#4E7298'],
   },
   {
     id: 'peach',
     name: 'Melocotón',
-    swatch: '#F2DDD0',
-    pageBg: '#FCF5F0',
-    cardBg: '#F7E7DD',
-    cardBorder: '#E9CEC0',
-    accentBg: '#9C6245',
-    accentText: '#FFFFFF',
-    softBg: '#FAF0EA',
-    softText: '#855036',
+    bar: '#DC9A78',
+    dot: '#9C6245',
+    softBg: '#F7E7DD',
+    heatmap: ['#F8ECE5', '#ECC8B4', '#DC9D7B', '#A36342'],
   },
   {
     id: 'lavender',
     name: 'Lavanda',
-    swatch: '#E3DCF2',
-    pageBg: '#F6F3FC',
-    cardBg: '#ECE6F8',
-    cardBorder: '#D5C9EB',
-    accentBg: '#66548F',
-    accentText: '#FFFFFF',
-    softBg: '#F2EEFA',
-    softText: '#56457C',
+    bar: '#A996D1',
+    dot: '#66548F',
+    softBg: '#ECE6F8',
+    heatmap: ['#EFEBF9', '#D2C5EE', '#AA96D6', '#6C5899'],
   },
   {
-    id: 'butter',
-    name: 'Vainilla',
-    swatch: '#F6E6A8',
-    pageBg: '#FDF9EC',
-    cardBg: '#FAF0C8',
-    cardBorder: '#E9D793',
-    accentBg: '#8E7324',
-    accentText: '#FFFFFF',
-    softBg: '#FCF6DF',
-    softText: '#755E1A',
+    id: 'mustard',
+    name: 'Mostaza',
+    bar: '#D9B95B',
+    dot: '#8E7324',
+    softBg: '#FAF0C8',
+    heatmap: ['#FBF4D9', '#EFE0A0', '#DBC062', '#9A7D24'],
   },
 ];
 
-export function getProfileTheme(id) {
-  return PROFILE_THEMES.find((t) => t.id === id) || PROFILE_THEMES[0];
+export function getPlayerColor(id, fallbackId = 'sage') {
+  return (
+    PLAYER_COLORS.find((c) => c.id === id) ||
+    PLAYER_COLORS.find((c) => c.id === fallbackId) ||
+    PLAYER_COLORS[0]
+  );
 }
+
+export function resolveCoupleChartColors(myProfile, partnerProfile) {
+  const rawMine = myProfile?.chartColor || null;
+  const rawPartner = partnerProfile?.chartColor || null;
+
+  let myId = rawMine;
+  if (!myId) {
+    myId = rawPartner === 'sage' ? 'rose' : 'sage';
+  }
+
+  let partnerId = rawPartner;
+  if (!partnerId || partnerId === myId) {
+    partnerId = myId === 'rose' ? 'sage' : 'rose';
+    if (partnerId === myId) {
+      const alt = PLAYER_COLORS.find((c) => c.id !== myId);
+      partnerId = alt ? alt.id : 'sky';
+    }
+  }
+
+  return {
+    myColor: getPlayerColor(myId, 'sage'),
+    partnerColor: getPlayerColor(partnerId, 'rose'),
+  };
+}
+
+export const AVATAR_PRESETS = [
+  { id: 'avocado', emoji: '🥑', bg: '#DCE5D8' },
+  { id: 'strawberry', emoji: '🍓', bg: '#F4DAE6' },
+  { id: 'sun', emoji: '☀️', bg: '#F6E6A8' },
+  { id: 'moon', emoji: '🌙', bg: '#E3DCF2' },
+  { id: 'runner', emoji: '🏃', bg: '#DCE4EC' },
+  { id: 'peach', emoji: '🍑', bg: '#F2DDD0' },
+  { id: 'flower', emoji: '🌸', bg: '#EDD5E2' },
+  { id: 'bear', emoji: '🧸', bg: '#EFE5D8' },
+  { id: 'cat', emoji: '🐱', bg: '#F7E7DD' },
+  { id: 'bolt', emoji: '⚡', bg: '#FAF0C8' },
+];
+
+export const FINE_LEVELS = [
+  {
+    level: 1,
+    action: 'fine1',
+    label: 'Nivel 1',
+    steps: 1500,
+    flag: '🚩',
+  },
+  {
+    level: 2,
+    action: 'fine2',
+    label: 'Nivel 2',
+    steps: 3000,
+    flag: '🚩🚩',
+  },
+];
 
 export const MEAL_SLOTS = [
   { id: 'desayuno', label: 'Desayuno', short: 'D', emoji: '🥐', optional: false },
@@ -261,6 +282,14 @@ export function getMoodMeta(id) {
   return MOOD_LEVELS.find((m) => m.id === id) || null;
 }
 
+export function extractSlipLabel(notif) {
+  if (!notif) return 'Un capricho';
+  if (notif.slipText) return notif.slipText;
+  const match = notif.message?.match(/"([^"]+)"/);
+  if (match && match[1]) return match[1];
+  return notif.message || 'Un capricho';
+}
+
 export function computeEatProgressFromMeals(rawMeals = {}) {
   const meals = {
     desayuno: Boolean(rawMeals.desayuno),
@@ -368,6 +397,16 @@ export function isHabitDone(habitId, log, goals = DEFAULT_GOALS, extraStepsFine 
     case 'screen':
       return Boolean(log.screen?.done);
     case 'sleep':
+      if (
+        log.sleep?.hours !== undefined &&
+        log.sleep?.hours !== null &&
+        log.sleep?.hours !== ''
+      ) {
+        const hrs = Number(log.sleep.hours);
+        if (!Number.isNaN(hrs)) {
+          return hrs >= (Number(goals.sleepHoursGoal) || 8);
+        }
+      }
       return Boolean(log.sleep?.done);
     default:
       return Boolean(log.custom?.[habitId]);
@@ -560,14 +599,15 @@ export function computeAutoCorrelations({
   for (const k of keys) {
     const log = myLogs[k];
     if (!log) continue;
+    const sleepDone = isHabitDone('sleep', log, myGoals);
     const hasActivity =
       getEatProgress(log).count > 0 ||
       log.sport?.done ||
       (log.steps?.count || 0) > 0 ||
-      log.sleep?.done;
+      sleepDone;
     if (!hasActivity) continue;
 
-    if (log.sleep?.done) {
+    if (sleepDone) {
       sleepYesDays += 1;
       if (log.sport?.done) sleepYesSport += 1;
     } else {
@@ -588,8 +628,8 @@ export function computeAutoCorrelations({
     }
   }
 
-  let goodMoodScores = [];
-  let lowMoodScores = [];
+  const goodMoodScores = [];
+  const lowMoodScores = [];
   for (const k of keys) {
     const log = myLogs[k];
     if (!log?.mood) continue;
@@ -649,7 +689,7 @@ export function computeAutoCorrelations({
     const log = myLogs[k];
     if (log?.screen?.done) {
       screenOkDays += 1;
-      if (log.sleep?.done) screenOkSleepOk += 1;
+      if (isHabitDone('sleep', log, myGoals)) screenOkSleepOk += 1;
     }
   }
   if (screenOkDays >= 4 && insights.length < 3) {

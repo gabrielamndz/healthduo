@@ -1,210 +1,168 @@
 import React from 'react';
-import { Coffee, Sparkles } from 'lucide-react';
-import {
-  CORE_HABITS,
-  getHabitCompletionRatio,
-  getEatProgress,
-} from '../utils/habits';
-import { MiniMoodBadge } from './MoodSelector';
+import { Trophy, Lock, Coffee, Sparkles } from 'lucide-react';
+import { getMoodMeta } from '../utils/habits';
+import UserAvatar from './UserAvatar';
 
 export default function WellnessRing({
-  score,
-  completed,
-  total,
-  isRestDay,
+  score = 0,
+  completed = 0,
+  total = 5,
+  isRestDay = false,
   bonusPoints = 0,
   dayLabel = 'hoy',
-  todayLog,
-  goals,
   todayFineSteps = 0,
-  partnerName,
-  partnerScore,
-  partnerIsRestDay,
-  partnerMood,
-  partnerPeriod,
+  partnerProfile = null,
+  partnerName = '',
+  partnerScore = 0,
+  partnerIsRestDay = false,
+  partnerMood = null,
+  partnerPeriod = false,
   weeklyBet = '',
   isWeeklyBetLocked = false,
   onOpenBet,
 }) {
-  const size = 188;
-  const strokeWidth = 17;
-  const radius = (size - strokeWidth) / 2;
+  const clampedPct = Math.min(1, Math.max(0, score / 10));
+  const size = 104;
+  const stroke = 10;
+  const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - clampedPct);
 
-  const segments = CORE_HABITS;
-  const gap = 8;
-  const segLen = circumference / segments.length - gap;
-  const eatProg = getEatProgress(todayLog);
+  const partnerMoodMeta = getMoodMeta(partnerMood);
+  const displayPartnerName = partnerProfile?.firstName || partnerName;
 
   return (
-    <div className="bg-white/85 backdrop-blur-sm rounded-[30px] p-5 border border-[#EDE7DC] shadow-[0_6px_28px_rgba(31,32,29,0.04)] flex flex-col items-center">
-      {/* Fila superior: estado y pareja */}
-      <div className="w-full flex items-start justify-between gap-2 mb-2">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C877E]">
-            {isRestDay ? 'Comodín activado' : `Puntuación de ${dayLabel}`}
-          </p>
-          <p className="text-sm font-semibold text-[#1F201D]">
-            {isRestDay
-              ? 'Día libre protegido 🏖️'
-              : `${completed} de ${total} hábitos completados`}
-          </p>
-          {bonusPoints > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DCE5D8] text-[#3D6A37]">
-                <Sparkles className="w-3 h-3" />+{bonusPoints.toFixed(1)} bonus
-              </span>
-            </div>
-          )}
+    <div className="bg-white/90 rounded-[28px] p-4 border border-[#EDE7DC] shadow-[0_6px_24px_rgba(31,32,29,0.04)] space-y-3.5">
+      <div className="flex items-center gap-4">
+        {/* Anillo proporcional */}
+        <div className="relative shrink-0" style={{ width: size, height: size }}>
+          <svg
+            width={size}
+            height={size}
+            viewBox={`0 0 ${size} ${size}`}
+            className="-rotate-90"
+          >
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke="#EFEAE0"
+              strokeWidth={stroke}
+            />
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke={isRestDay ? '#D9B95B' : '#7FA37A'}
+              strokeWidth={stroke}
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+              className="transition-all duration-500"
+            />
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-2xl font-extrabold tracking-tight text-[#1F201D] leading-none">
+              {score.toFixed(1)}
+            </span>
+            <span className="text-[10px] font-bold text-[#8C877E] mt-0.5">
+              / 10
+            </span>
+          </div>
         </div>
 
-        {partnerName && (
-          <div className="bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3 py-1.5 text-right shrink-0">
-            <div className="flex items-center justify-end gap-1">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8C877E]">
-                {partnerName}
-              </p>
-              {partnerPeriod && (
-                <span title="Semana de regla 🌸" className="text-xs leading-none">
-                  🌸
+        {/* Estado del día + Mini tarjeta de pareja */}
+        <div className="flex-1 min-w-0 space-y-2">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#8C877E]">
+              Tu nota de {dayLabel}
+            </p>
+            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+              <span className="text-xs font-extrabold text-[#1F201D]">
+                {completed}/{total} hábitos
+              </span>
+              {isRestDay && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#F6E6A8] text-[#6E5611]">
+                  <Coffee className="w-2.5 h-2.5" />
+                  Día libre
+                </span>
+              )}
+              {bonusPoints > 0 && !isRestDay && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#E6EFE3] text-[#4A6B46]">
+                  <Sparkles className="w-2.5 h-2.5" />+{bonusPoints.toFixed(1)} bonus
                 </span>
               )}
             </div>
-            <p className="text-sm font-extrabold text-[#1F201D]">
-              {partnerIsRestDay ? (
-                <span className="text-xs font-bold text-[#8E7324]">Día libre 🏖️</span>
-              ) : (
-                <>
-                  {partnerScore.toFixed(1)}{' '}
-                  <span className="text-[11px] font-medium text-[#8C877E]">/ 10</span>
-                </>
-              )}
-            </p>
-            {partnerMood && (
-              <div className="mt-1 flex justify-end">
-                <MiniMoodBadge moodId={partnerMood} />
-              </div>
+            {todayFineSteps > 0 && (
+              <p className="text-[11px] font-bold text-[#9E2A2B] mt-1">
+                🚩 +{todayFineSteps.toLocaleString('es-ES')} pasos de multa {dayLabel}
+              </p>
             )}
           </div>
-        )}
-      </div>
 
-      {/* Anillo con progreso proporcional en Comer bien */}
-      <div className="relative flex items-center justify-center my-1">
-        <svg width={size} height={size} className="-rotate-90">
-          {segments.map((seg, index) => {
-            const ratio = isRestDay
-              ? 1
-              : getHabitCompletionRatio(
-                  seg.id,
-                  todayLog,
-                  goals,
-                  seg.id === 'steps' ? todayFineSteps : 0
-                );
-            const offset = -(index * (circumference / segments.length));
-            const fillLen = segLen * ratio;
-            return (
-              <g key={seg.id}>
-                <circle
-                  cx={size / 2}
-                  cy={size / 2}
-                  r={radius}
-                  fill="none"
-                  stroke="#EFEAE0"
-                  strokeWidth={strokeWidth}
-                  strokeLinecap="round"
-                  strokeDasharray={`${segLen} ${circumference - segLen}`}
-                  strokeDashoffset={offset}
-                />
-                {ratio > 0 && (
-                  <circle
-                    cx={size / 2}
-                    cy={size / 2}
-                    r={radius}
-                    fill="none"
-                    stroke={isRestDay ? '#EAD07A' : seg.ringColor}
-                    strokeWidth={strokeWidth}
-                    strokeLinecap="round"
-                    strokeDasharray={`${fillLen} ${circumference - fillLen}`}
-                    strokeDashoffset={offset}
-                    className="transition-all duration-500"
-                  />
-                )}
-              </g>
-            );
-          })}
-        </svg>
-
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          {isRestDay ? (
-            <>
-              <Coffee className="w-8 h-8 text-[#8E7324] mb-1" />
-              <span className="text-base font-extrabold text-[#1F201D]">
-                Día libre
-              </span>
-              <span className="text-[11px] font-medium text-[#8C877E]">
-                Media a salvo
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="text-[44px] leading-none font-extrabold tracking-tight text-[#1F201D]">
-                {score.toFixed(1)}
-              </span>
-              <span className="text-xs font-medium text-[#8C877E] mt-1">
-                Health Score
-              </span>
-            </>
+          {displayPartnerName && (
+            <div className="bg-[#FAF7F2] border border-[#EDE7DC] rounded-2xl px-3 py-2 flex items-center gap-2.5">
+              <UserAvatar profile={partnerProfile} size="sm" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-extrabold text-[#1F201D] truncate">
+                    {displayPartnerName}
+                  </span>
+                  {partnerPeriod && (
+                    <span title="Semana de regla" className="text-xs leading-none">
+                      🌸
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                  <span className="text-[11px] font-bold text-[#5E5951]">
+                    {partnerIsRestDay
+                      ? 'Día libre 🏖️'
+                      : `${partnerScore.toFixed(1)} / 10`}
+                  </span>
+                  {partnerMoodMeta && (
+                    <span
+                      className="text-[10px] font-bold px-1.5 py-0.5 rounded-full"
+                      style={{
+                        backgroundColor: partnerMoodMeta.bg,
+                        color: partnerMoodMeta.text,
+                      }}
+                    >
+                      {partnerMoodMeta.label}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
           )}
         </div>
       </div>
 
-      {/* Chips de hábitos */}
-      <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2">
-        {segments.map((seg) => {
-          const ratio = getHabitCompletionRatio(
-            seg.id,
-            todayLog,
-            goals,
-            seg.id === 'steps' ? todayFineSteps : 0
-          );
-          const isPartialEat =
-            seg.id === 'eat' && eatProg.ratio > 0 && eatProg.ratio < 1;
-          return (
-            <span
-              key={seg.id}
-              className={`text-[11px] px-2.5 py-1 rounded-full font-medium transition-colors ${
-                ratio > 0 ? 'text-[#1F201D]' : 'bg-[#F4EFE6] text-[#9A948A]'
-              }`}
-              style={
-                ratio > 0
-                  ? {
-                      backgroundColor: seg.bg,
-                      opacity: isPartialEat ? 0.82 : 1,
-                    }
-                  : undefined
-              }
-            >
-              {isPartialEat
-                ? `Comer ${eatProg.count}/${eatProg.total}`
-                : seg.title.split(' ')[0]}
-            </span>
-          );
-        })}
-      </div>
-
-      {/* Recordatorio compacto de la apuesta semanal */}
-      {partnerName && weeklyBet && (
+      {/* Reto semanal */}
+      {weeklyBet && (
         <button
           type="button"
           onClick={onOpenBet}
-          className="mt-3.5 w-full bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl px-3.5 py-2 text-center active:scale-[0.99] transition-transform"
+          className="w-full bg-[#FAF7F2] hover:bg-[#F3EDE3] border border-[#EDE7DC] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors"
         >
-          <p className="text-[11px] font-semibold text-[#6F6A61] truncate">
-            {isWeeklyBetLocked ? '🔒' : '🏆'}{' '}
-            <span className="text-[#1F201D] font-bold">En juego esta semana:</span>{' '}
-            {weeklyBet}
-          </p>
+          <div className="flex items-center gap-2 min-w-0">
+            <Trophy className="w-3.5 h-3.5 text-[#8E7324] shrink-0" />
+            <span className="text-xs font-bold text-[#1F201D] truncate">
+              {weeklyBet}
+            </span>
+          </div>
+          {isWeeklyBetLocked ? (
+            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#E6EFE3] text-[#4A6B46] shrink-0">
+              <Lock className="w-2.5 h-2.5" />
+              Fijado
+            </span>
+          ) : (
+            <span className="text-[10px] font-bold text-[#8C877E] shrink-0">
+              Ver reto →
+            </span>
+          )}
         </button>
       )}
     </div>
