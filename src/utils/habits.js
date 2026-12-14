@@ -205,11 +205,46 @@ export const SLIP_PRESETS = [
   'Refresco azucarado',
 ];
 
+export const QUICK_REPAIR_PRESETS = [
+  'Caminar 20 min juntos 🚶',
+  'Preparar desayuno o infusión ☕',
+  '15 min de estiramientos 🧘',
+];
+
 export const REPAIR_HABIT_PRESETS = [
+  'Caminar 20 min juntos 🚶',
+  'Preparar desayuno o infusión ☕',
+  '15 min de estiramientos 🧘',
   'Beber 2L de agua 💧',
   'Cenar sin pantallas 📵',
-  '10 minutos de movilidad 🧘',
-  'Preparar un desayuno saludable 🥣',
+];
+
+export const REWARD_VOUCHER_PRESETS = [
+  'Desayuno en la cama 🥐',
+  'Elegir película sin veto 🎬',
+  'Masaje de 15 min 💆',
+  'Plan sorpresa de domingo ✨',
+];
+
+export const REST_DAY_STAMPS = [
+  { id: 'dinner', label: 'Cena fuera', emoji: '🍽️' },
+  { id: 'travel', label: 'Viaje', emoji: '✈️' },
+  { id: 'disconnect', label: 'Desconexión', emoji: '📵' },
+];
+
+export const CARE_GESTURES = [
+  {
+    id: 'tea',
+    label: 'Taza caliente',
+    emoji: '☕',
+    message: 'te ha enviado una taza caliente para cuidarte ☕🤍',
+  },
+  {
+    id: 'hug',
+    label: 'Abrazo',
+    emoji: '🫂',
+    message: 'te ha enviado un abrazo reconfortante 🫂🤍',
+  },
 ];
 
 export const PAUSE_REASONS = [
@@ -315,17 +350,24 @@ export function getStepsProgress(
   goals = DEFAULT_GOALS,
   extraStepsFine = 0
 ) {
+  const baseGoal = Math.max(1, getEffectiveStepsGoal(goals, log, 0));
   const goal = Math.max(1, getEffectiveStepsGoal(goals, log, extraStepsFine));
   const count = Math.max(0, Number(log?.steps?.count) || 0);
   const ratio = Math.min(1, Math.max(0, count / goal));
+  const baseRatio = Math.min(1, Math.max(0, count / baseGoal));
   const percent = Math.round(ratio * 100);
   const isComplete = count >= goal;
+  const baseCleared = count >= baseGoal;
   return {
     count,
+    baseGoal,
     goal,
+    extraStepsFine,
     ratio,
+    baseRatio,
     percent,
     isComplete,
+    baseCleared,
   };
 }
 
@@ -650,6 +692,9 @@ export function calculateDayScore(
       score: 10,
       completed,
       total: allHabits.length,
+      countableTotal: allHabits.length,
+      unitWeight: allHabits.length > 0 ? 10 / allHabits.length : 0,
+      habitContributions: [],
       isRestDay: false,
       isPausedDay: true,
       pauseReason: pauseInfo.reason || 'Pausa',
@@ -671,6 +716,9 @@ export function calculateDayScore(
       score: 10,
       completed,
       total: allHabits.length,
+      countableTotal: allHabits.length,
+      unitWeight: allHabits.length > 0 ? 10 / allHabits.length : 0,
+      habitContributions: [],
       isRestDay: true,
       isPausedDay: false,
       bonusPoints: 0,
@@ -685,6 +733,9 @@ export function calculateDayScore(
       score: 0,
       completed: 0,
       total: 0,
+      countableTotal: 0,
+      unitWeight: 0,
+      habitContributions: [],
       isRestDay: false,
       isPausedDay: false,
       bonusPoints: 0,
@@ -697,10 +748,12 @@ export function calculateDayScore(
   let completedFull = 0;
   let completedPoints = 0;
   let countableTotal = 0;
+  const rawItems = [];
 
   for (const h of allHabits) {
     const extraFine = h.id === 'steps' ? fineToday : 0;
     const ratio = getHabitCompletionRatio(h.id, log, goals, extraFine);
+    let isFlexibleRest = false;
     if (ratio >= 1) {
       completedFull += 1;
       completedPoints += 1;
@@ -712,14 +765,29 @@ export function calculateDayScore(
       const prog = getHabitWeeklyProgress(h, allLogs, goals, dateKey, fines, uid);
       if (!prog.isFlexibleRest) {
         countableTotal += 1;
+      } else {
+        isFlexibleRest = true;
       }
     } else {
       countableTotal += 1;
     }
+    rawItems.push({ habit: h, ratio, isFlexibleRest });
   }
 
   const denom = countableTotal > 0 ? countableTotal : allHabits.length;
+  const unitWeight = 10 / denom;
   let rawScore = (completedPoints / denom) * 10;
+
+  const habitContributions = rawItems.map(({ habit, ratio, isFlexibleRest }) => ({
+    id: habit.id,
+    title: habit.title,
+    bg: habit.bg || '#F6E6A8',
+    accent: habit.accent || '#8E7324',
+    ratio,
+    isFlexibleRest,
+    maxPoints: isFlexibleRest ? 0 : Math.round(unitWeight * 100) / 100,
+    earnedPoints: isFlexibleRest ? 0 : Math.round(ratio * unitWeight * 100) / 100,
+  }));
 
   let sleepPairBonus = false;
   if (log?.sleep?.checkedInAt && partnerLog?.sleep?.checkedInAt) {
@@ -762,6 +830,8 @@ export function calculateDayScore(
     completed: completedFull,
     total: allHabits.length,
     countableTotal: denom,
+    unitWeight,
+    habitContributions,
     isRestDay: false,
     isPausedDay: false,
     bonusPoints,

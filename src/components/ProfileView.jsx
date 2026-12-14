@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Copy,
   Check,
@@ -15,9 +15,11 @@ import {
   ChevronUp,
   Footprints,
   Lock,
+  Unlock,
   Camera,
   Sparkles,
   PauseCircle,
+  Ticket,
 } from 'lucide-react';
 import {
   CORE_HABITS,
@@ -29,11 +31,13 @@ import { formatShortDate } from '../utils/dates';
 import { compressImageToDataUrl } from '../utils/images';
 import { subscribeDeviceToPush } from '../utils/push';
 import UserAvatar from './UserAvatar';
+import { RewardVoucherCard } from './FeedView';
 
 export default function ProfileView({
   myProfile,
   partnerProfile,
   myCustomHabits = [],
+  rewardVouchers = [],
   shortcutToken = '',
   currentWeekId = '',
   todayKey = '',
@@ -42,6 +46,8 @@ export default function ProfileView({
   onLinkPartner,
   onSaveGoals,
   onLockWeeklyGoals,
+  onToggleVoucherRedeemed,
+  onUpdateVoucherTitle,
   onSaveAvatar,
   onSavePushSubscription,
   onTestPush,
@@ -57,6 +63,9 @@ export default function ProfileView({
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarErr, setAvatarErr] = useState('');
 
+  const [lockVibrating, setLockVibrating] = useState(false);
+  const vibrateTimerRef = useRef(null);
+
   const hasPush = Boolean(myProfile?.pushSubscription?.endpoint);
   const partnerHasPush = Boolean(partnerProfile?.pushSubscription?.endpoint);
 
@@ -70,6 +79,18 @@ export default function ProfileView({
       setShowPushSettings(true);
     }
   }, [hasPush]);
+
+  useEffect(() => {
+    return () => clearTimeout(vibrateTimerRef.current);
+  }, []);
+
+  const triggerLockVibration = () => {
+    setLockVibrating(true);
+    clearTimeout(vibrateTimerRef.current);
+    vibrateTimerRef.current = setTimeout(() => {
+      setLockVibrating(false);
+    }, 650);
+  };
 
   const isMondayToday = Boolean(currentWeekId && todayKey === currentWeekId);
   const isGoalsLocked = Boolean(
@@ -273,6 +294,19 @@ export default function ProfileView({
 
   return (
     <div className="space-y-4 pb-28">
+      <style>{`
+        @keyframes hdLockWiggle {
+          0%, 100% { transform: rotate(0deg) scale(1); }
+          20% { transform: rotate(-14deg) scale(1.12); }
+          40% { transform: rotate(12deg) scale(1.12); }
+          60% { transform: rotate(-8deg) scale(1.06); }
+          80% { transform: rotate(6deg) scale(1.04); }
+        }
+        .hd-lock-wiggle {
+          animation: hdLockWiggle 520ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+      `}</style>
+
       {/* 1. Datos de cuenta + Foto de perfil / Avatar */}
       <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4">
         <div className="flex items-center gap-4">
@@ -463,7 +497,27 @@ export default function ProfileView({
         )}
       </div>
 
-      {/* 2b. Modo pausa (viajes, exámenes o enfermedad) */}
+      {/* Vales de Recompensa Semanal (> 8,5 ambos) */}
+      {rewardVouchers.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-1.5 px-1">
+            <Ticket className="w-4 h-4 text-[#7A6017]" />
+            <h3 className="text-sm font-extrabold text-[#1F201D]">
+              Vales de Recompensa Semanal
+            </h3>
+          </div>
+          {rewardVouchers.map((v) => (
+            <RewardVoucherCard
+              key={v.id}
+              voucher={v}
+              onToggleRedeemed={onToggleVoucherRedeemed}
+              onUpdateTitle={onUpdateVoucherTitle}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* 2b. Refugio · Modo pausa (viajes, exámenes o enfermedad) */}
       <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] flex items-center justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
           <div className="w-9 h-9 rounded-2xl bg-[#DCE4EC] flex items-center justify-center text-[#4F6E8E] shrink-0">
@@ -471,7 +525,7 @@ export default function ProfileView({
           </div>
           <div className="min-w-0">
             <h3 className="text-sm font-extrabold text-[#1F201D]">
-              Modo pausa (viajes, exámenes, salud)
+              Refugio · Modo pausa (viajes, exámenes, salud)
             </h3>
             <p className="text-[11px] text-[#6F6A61] mt-0.5 leading-snug">
               {activePause
@@ -493,7 +547,7 @@ export default function ProfileView({
         </button>
       </div>
 
-      {/* 3. Objetivos personales + Bloqueo manual semanal + Seguimiento menstrual */}
+      {/* 3. Objetivos personales + Candado de Objetivos de los Lunes */}
       <form
         onSubmit={handleGoalsSubmit}
         className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC] space-y-4"
@@ -502,23 +556,45 @@ export default function ProfileView({
           <h3 className="text-sm font-extrabold text-[#1F201D]">
             Mis objetivos personales
           </h3>
-          {isGoalsLocked ? (
-            <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-[#1F201D] text-white inline-flex items-center gap-1 shrink-0">
-              <Lock className="w-3 h-3 text-[#F6E6A8]" />
-              Bloqueados hasta el lunes
-            </span>
-          ) : (
-            isMondayToday && (
-              <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-[#F6E6A8] text-[#6E5611] shrink-0">
-                Lunes · Editable hoy
-              </span>
-            )
-          )}
+          <span
+            className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full inline-flex items-center gap-1 shrink-0 transition-all duration-500 ${
+              isGoalsLocked
+                ? 'bg-[#1F201D] text-white'
+                : 'bg-[#F6E6A8] border border-[#DFC76C] text-[#5B460B]'
+            }`}
+          >
+            {isGoalsLocked ? (
+              <>
+                <Lock className="w-3 h-3 text-[#F6E6A8]" />
+                Bloqueados hasta el lunes
+              </>
+            ) : (
+              <>
+                <Unlock
+                  className={`w-3 h-3 text-[#7A6017] ${
+                    lockVibrating ? 'hd-lock-wiggle' : ''
+                  }`}
+                />
+                Lunes · Candado abierto
+              </>
+            )}
+          </span>
         </div>
 
-        {!isGoalsLocked && isMondayToday && (
-          <div className="bg-[#FAF0C8]/90 border border-[#E7D382] rounded-2xl p-3 text-[11px] text-[#5B460B] leading-relaxed">
-            📅 <strong>Hoy es lunes:</strong> revisa y fija tus objetivos para esta semana. Si no los bloqueas hoy, mañana se bloquearán automáticamente con los de la semana anterior.
+        {/* Banda de candado de los lunes en mantequilla (#F6E6A8) que vibra al editar */}
+        {!isGoalsLocked && (
+          <div className="bg-[#F6E6A8]/90 border border-[#DFC76C] rounded-2xl p-3 flex items-center gap-2.5 text-[11px] text-[#5B460B] leading-relaxed transition-all duration-500">
+            <div
+              className={`w-8 h-8 rounded-xl bg-white/85 flex items-center justify-center shrink-0 text-[#7A6017] ${
+                lockVibrating ? 'hd-lock-wiggle' : ''
+              }`}
+            >
+              <Unlock className="w-4 h-4" />
+            </div>
+            <p>
+              <strong>{isMondayToday ? 'Hoy es lunes:' : 'Edición abierta:'}</strong>{' '}
+              ajusta tus metas y pulsa <strong>Fijar objetivos</strong> para cerrar el candado. Si no los cambias hoy, mañana se cerrará automáticamente con los de la semana anterior.
+            </p>
           </div>
         )}
 
@@ -534,7 +610,10 @@ export default function ProfileView({
               max="16"
               disabled={isGoalsLocked}
               value={screenLimitHours}
-              onChange={(e) => setScreenLimitHours(e.target.value)}
+              onChange={(e) => {
+                setScreenLimitHours(e.target.value);
+                triggerLockVibration();
+              }}
               className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
@@ -548,7 +627,10 @@ export default function ProfileView({
               min="1000"
               disabled={isGoalsLocked}
               value={stepsGoal}
-              onChange={(e) => setStepsGoal(e.target.value)}
+              onChange={(e) => {
+                setStepsGoal(e.target.value);
+                triggerLockVibration();
+              }}
               className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
@@ -563,7 +645,10 @@ export default function ProfileView({
               type="time"
               disabled={isGoalsLocked}
               value={sleepBedtime}
-              onChange={(e) => setSleepBedtime(e.target.value)}
+              onChange={(e) => {
+                setSleepBedtime(e.target.value);
+                triggerLockVibration();
+              }}
               className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
@@ -578,7 +663,10 @@ export default function ProfileView({
               max="12"
               disabled={isGoalsLocked}
               value={sleepHoursGoal}
-              onChange={(e) => setSleepHoursGoal(e.target.value)}
+              onChange={(e) => {
+                setSleepHoursGoal(e.target.value);
+                triggerLockVibration();
+              }}
               className="w-full px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DFD3] text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
@@ -591,7 +679,7 @@ export default function ProfileView({
               Mostrar botón «Semana de regla 🌸»
             </p>
             <p className="text-[11px] text-[#8C877E]">
-              Permite marcarla en Hoy y activar el modo recuperación
+              Permite marcarla en Hoy y activar el Refugio suave
             </p>
           </div>
           <button
@@ -638,9 +726,10 @@ export default function ProfileView({
                         key={n}
                         type="button"
                         disabled={isGoalsLocked}
-                        onClick={() =>
-                          setWeeklyFreq((prev) => ({ ...prev, [h.id]: n }))
-                        }
+                        onClick={() => {
+                          setWeeklyFreq((prev) => ({ ...prev, [h.id]: n }));
+                          triggerLockVibration();
+                        }}
                         className={`w-6 h-6 rounded-lg text-[10px] font-extrabold transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                           val === n
                             ? 'bg-[#1F201D] text-white'
@@ -658,12 +747,12 @@ export default function ProfileView({
         </div>
 
         {isGoalsLocked ? (
-          <div className="bg-[#FAF7F2] border border-[#E6DFD3] rounded-2xl p-3 text-xs font-semibold text-[#6F6A61] flex items-center gap-2">
+          <div className="bg-[#FAF7F2] border border-[#E6DFD3] rounded-2xl p-3 text-xs font-semibold text-[#6F6A61] flex items-center gap-2 transition-all duration-500">
             <Lock className="w-4 h-4 shrink-0 text-[#8E7324]" />
             <span>
               {isAutoLockedFromLastWeek
-                ? 'Objetivos bloqueados automáticamente con los de la semana anterior. Se desbloquearán el próximo lunes.'
-                : 'Objetivos fijados esta semana. Se desbloquearán automáticamente el lunes.'}
+                ? 'Candado cerrado automáticamente con los objetivos de la semana anterior. Se abrirá el próximo lunes.'
+                : 'Candado cerrado esta semana. Se abrirá automáticamente el lunes.'}
             </span>
           </div>
         ) : (
@@ -682,7 +771,7 @@ export default function ProfileView({
               className="w-full py-3 rounded-2xl bg-[#F6E6A8]/85 border border-[#DFC76C] text-[#5B460B] text-xs font-extrabold flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
             >
               <Lock className="w-3.5 h-3.5" />
-              Fijar objetivos de la semana 🔒
+              Cerrar candado y fijar semana 🔒
             </button>
           </div>
         )}

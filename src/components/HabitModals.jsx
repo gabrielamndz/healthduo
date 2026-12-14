@@ -24,6 +24,8 @@ import {
   PauseCircle,
   HeartHandshake,
   Play,
+  Ticket,
+  ChevronRight,
 } from 'lucide-react';
 import {
   MEAL_SLOTS,
@@ -31,6 +33,7 @@ import {
   RECOVERY_SPORTS_LIST,
   SLIP_PRESETS,
   REPAIR_HABIT_PRESETS,
+  REWARD_VOUCHER_PRESETS,
   PAUSE_REASONS,
   CUSTOM_COLORS,
   DEFAULT_CHEER_MESSAGES,
@@ -173,22 +176,183 @@ function PhotoProofPicker({ photoData, onPhotoChange, busy, setBusy }) {
   );
 }
 
+function MealPetalSwipeCard({
+  slot,
+  active,
+  stampedTime,
+  onToggle,
+  isSatellite = false,
+}) {
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startXRef = useRef(0);
+  const movedRef = useRef(false);
+
+  const handlePointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    startXRef.current = e.clientX;
+    movedRef.current = false;
+    setDragging(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startXRef.current;
+    if (Math.abs(dx) > 6) movedRef.current = true;
+    const clamped = Math.max(0, Math.min(92, dx));
+    setDragX(clamped);
+  };
+
+  const handlePointerUp = () => {
+    if (!dragging) return;
+    setDragging(false);
+    if (dragX >= 52) {
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try {
+          navigator.vibrate(15);
+        } catch {
+          // Ignore
+        }
+      }
+      if (!active) onToggle(slot.id, true);
+    } else if (!movedRef.current) {
+      onToggle(slot.id);
+    }
+    setDragX(0);
+  };
+
+  const handlePointerCancel = () => {
+    setDragging(false);
+    setDragX(0);
+  };
+
+  const pillClasses = isSatellite
+    ? active
+      ? 'bg-[#F6E6A8] border-2 border-dashed border-[#C7A948] text-[#1F201D]'
+      : 'bg-[#F6E6A8]/45 border-2 border-dashed border-[#DFC76C] text-[#5E5228]'
+    : active
+    ? 'bg-[#DCE5D8] border border-[#9BB794] text-[#1F201D]'
+    : 'bg-[#DCE5D8]/45 border border-[#C6D6C0] text-[#3F4D3C]';
+
+  return (
+    <div className="relative overflow-hidden rounded-full select-none touch-pan-y">
+      {/* Pista revelada al deslizar */}
+      <div
+        className={`absolute inset-0 rounded-full flex items-center pl-4 gap-1.5 text-xs font-extrabold ${
+          isSatellite
+            ? 'bg-[#F6E6A8] text-[#5B460B]'
+            : 'bg-[#DCE5D8] text-[#2F5329]'
+        }`}
+        style={{ opacity: dragX > 4 ? Math.min(1, dragX / 45) : 0 }}
+      >
+        <Check className="w-4 h-4 stroke-[2.5]" />
+        <span>Estampar hora</span>
+      </div>
+
+      {/* Cápsula deslizable con rebote elástico */}
+      <div
+        role="button"
+        tabIndex={0}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        style={{
+          transform: `translateX(${dragX}px)`,
+          transition: dragging
+            ? 'none'
+            : 'transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1)',
+        }}
+        className={`relative flex items-center justify-between px-4 py-3 rounded-full cursor-pointer shadow-[0_2px_10px_rgba(31,32,29,0.03)] ${pillClasses}`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="text-base leading-none">{slot.emoji}</span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-extrabold leading-tight truncate">
+                {slot.label}
+              </span>
+              {isSatellite && (
+                <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-white/80 text-[#7A6017]">
+                  Satélite · Opcional
+                </span>
+              )}
+            </div>
+            <p className="text-[10px] font-medium text-[#524E47] truncate">
+              {active
+                ? 'Registrado · toca para desmarcar'
+                : 'Toca o desliza → para marcar'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {active && stampedTime && (
+            <span className="font-mono text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-white/85 text-[#1F201D] border border-black/10">
+              {stampedTime}
+            </span>
+          )}
+          <span
+            className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
+              active
+                ? 'bg-[#1F201D] text-white'
+                : 'bg-white/80 border border-[#CFC7B9] text-[#8C877E]'
+            }`}
+          >
+            {active ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5" />
+            )}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function EatModal({ log, onSave, onSaveSlip, onClose }) {
   const initialProg = getEatProgress(log);
   const existingSlips = log?.eat?.slips || [];
+  const initialMealTimes = log?.eat?.mealTimes || {};
 
   const [meals, setMeals] = useState(initialProg.meals);
+  const [mealTimes, setMealTimes] = useState(initialMealTimes);
   const [slipText, setSlipText] = useState('');
   const [photoData, setPhotoData] = useState(null);
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const prog = computeEatProgressFromMeals(meals);
 
-  const toggleMeal = (id) => {
-    setMeals((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleMeal = (id, forceOn = null) => {
+    const nextVal = typeof forceOn === 'boolean' ? forceOn : !meals[id];
+    setMeals((prev) => ({ ...prev, [id]: nextVal }));
+    setMealTimes((prev) => {
+      const next = { ...prev };
+      if (nextVal) {
+        if (!next[id]) {
+          next[id] = new Date().toLocaleTimeString('es-ES', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+        }
+      } else {
+        delete next[id];
+      }
+      return next;
+    });
   };
 
   const handleToggleCoreAll = () => {
+    const nowStr = new Date().toLocaleTimeString('es-ES', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
     if (prog.coreCount === 3) {
       setMeals({
         desayuno: false,
@@ -196,12 +360,19 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
         merienda: false,
         cena: false,
       });
+      setMealTimes({});
     } else {
       setMeals((prev) => ({
         ...prev,
         desayuno: true,
         comida: true,
         cena: true,
+      }));
+      setMealTimes((prev) => ({
+        ...prev,
+        desayuno: prev.desayuno || nowStr,
+        comida: prev.comida || nowStr,
+        cena: prev.cena || nowStr,
       }));
     }
   };
@@ -226,6 +397,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
       {
         done: prog.isComplete,
         meals,
+        mealTimes,
         slips: existingSlips,
       },
       msg,
@@ -246,6 +418,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
       {
         done: prog.isComplete,
         meals,
+        mealTimes,
         slips: nextSlips,
       },
       clean
@@ -259,6 +432,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
       {
         done: prog.isComplete,
         meals,
+        mealTimes,
         slips: nextSlips,
       },
       null,
@@ -266,23 +440,26 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
     );
   };
 
+  const mainMeals = MEAL_SLOTS.filter((m) => !m.optional);
+  const meriendaSlot = MEAL_SLOTS.find((m) => m.optional);
+
   return (
     <ModalShell
       title="Comer bien"
-      subtitle="Desayuno, comida y cena (merienda opcional)"
+      subtitle="Desayuno, comida y cena (merienda satélite opcional)"
       bg="#DCE5D8"
       onClose={onClose}
     >
-      {/* Comidas del día (merienda opcional) */}
+      {/* Selector de Comidas en Pétalos con Swipe */}
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <p className="text-xs font-extrabold text-[#1F201D]">
-              Comidas de hoy ({prog.count}/{prog.total})
+              Pétalos de hoy ({prog.count}/{prog.total})
               {prog.isComplete ? ' · 100% ✓' : ''}
             </p>
             <p className="text-[11px] text-[#8C877E]">
-              Si no meriendas, con 3/3 ya haces el 100%
+              Desliza a la derecha o toca cada cápsula
             </p>
           </div>
           <button
@@ -294,64 +471,49 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
           </button>
         </div>
 
-        {/* Barra de progreso: 3 principales + 1 tramo opcional para merienda */}
+        {/* Barra de progreso */}
         <div className="grid grid-cols-4 gap-1.5 mb-3.5">
           {MEAL_SLOTS.map((m) => (
             <div
               key={m.id}
               className={`h-2 rounded-full transition-colors ${
                 meals[m.id]
-                  ? 'bg-[#7FA878]'
+                  ? m.optional
+                    ? 'bg-[#E5C558]'
+                    : 'bg-[#7FA878]'
                   : m.optional
-                  ? 'bg-[#FAF7F2] border border-dashed border-[#CFC7B9]'
+                  ? 'bg-[#F6E6A8]/45 border border-dashed border-[#DFC76C]'
                   : 'bg-[#EFEAE0]'
               }`}
             />
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          {MEAL_SLOTS.map((m) => {
-            const active = meals[m.id];
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => toggleMeal(m.id)}
-                className={`flex items-center justify-between px-3.5 py-3 rounded-2xl border transition-all active:scale-[0.98] ${
-                  active
-                    ? 'bg-[#DCE5D8] border-[#B6CBB0] text-[#1F201D]'
-                    : m.optional
-                    ? 'bg-[#FAF7F2]/70 border-dashed border-[#D6CEC0] text-[#6F6A61]'
-                    : 'bg-[#FAF7F2] border-[#E6DFD3] text-[#5E5951]'
-                }`}
-              >
-                <span className="flex items-center gap-2 text-left">
-                  <span className="text-base leading-none">{m.emoji}</span>
-                  <span>
-                    <span className="block text-xs font-extrabold leading-tight">
-                      {m.label}
-                    </span>
-                    {m.optional && (
-                      <span className="block text-[9px] font-bold uppercase tracking-wider text-[#8C877E]">
-                        Opcional
-                      </span>
-                    )}
-                  </span>
-                </span>
-                <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                    active
-                      ? 'bg-[#1F201D] text-white'
-                      : 'bg-white border border-[#D8D1C5] text-transparent'
-                  }`}
-                >
-                  <Check className="w-3.5 h-3.5" />
-                </span>
-              </button>
-            );
-          })}
+        {/* 3 cápsulas principales en salvia (#DCE5D8) */}
+        <div className="space-y-2">
+          {mainMeals.map((m) => (
+            <MealPetalSwipeCard
+              key={m.id}
+              slot={m}
+              active={meals[m.id]}
+              stampedTime={mealTimes[m.id]}
+              onToggle={toggleMeal}
+            />
+          ))}
         </div>
+
+        {/* Píldora satélite con borde discontinuo en mantequilla (#F6E6A8) para Merienda */}
+        {meriendaSlot && (
+          <div className="mt-2.5 pt-2.5 border-t border-dashed border-[#E6DFD3]">
+            <MealPetalSwipeCard
+              slot={meriendaSlot}
+              active={meals[meriendaSlot.id]}
+              stampedTime={mealTimes[meriendaSlot.id]}
+              onToggle={toggleMeal}
+              isSatellite
+            />
+          </div>
+        )}
       </div>
 
       <PhotoProofPicker
@@ -424,7 +586,7 @@ export function EatModal({ log, onSave, onSaveSlip, onClose }) {
               >
                 <span>
                   🍪 <strong>{s.text}</strong>{' '}
-                  <span className="text-[#8C877E]">({s.time})</span>
+                  <span className="font-mono text-[#8C877E]">({s.time})</span>
                 </span>
                 <button
                   type="button"
@@ -495,8 +657,8 @@ export function SportModal({ log, onSave, onClose }) {
       onClose={onClose}
     >
       {isRecovery && (
-        <div className="mb-3.5 bg-[#EDD5E2]/65 border border-[#DFC0D1] rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#5E354B]">
-          🌿 <strong>Modo suave activo:</strong> un paseo tranquilo, estiramientos o yoga suave cuentan al 100% sin exigirte de más.
+        <div className="mb-3.5 bg-[#DCE4EC]/75 border border-[#B8CCE0] rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#2B4764]">
+          🛡️ <strong>Refugio activo:</strong> un paseo tranquilo, estiramientos o yoga suave cuentan al 100% sin exigirte de más.
         </div>
       )}
 
@@ -613,13 +775,14 @@ export function StepsModal({
   const numericVal = Math.max(0, Number(val) || 0);
   const ratio = Math.min(1, numericVal / Math.max(1, totalGoal));
   const pct = Math.round(ratio * 100);
+  const fineCleared = fineSteps > 0 && numericVal >= totalGoal;
 
   return (
     <ModalShell
       title={`${totalGoal.toLocaleString('es-ES')} pasos diarios`}
       subtitle={
         isRecovery
-          ? `🌿 Modo recuperación (-25% sobre ${rawBaseGoal.toLocaleString('es-ES')})${
+          ? `🛡️ Refugio (-25% sobre ${rawBaseGoal.toLocaleString('es-ES')})${
               fineSteps > 0 ? ` + ${fineSteps.toLocaleString('es-ES')} multa` : ''
             }`
           : fineSteps > 0
@@ -630,15 +793,28 @@ export function StepsModal({
       onClose={onClose}
     >
       {isRecovery && (
-        <div className="mb-3 bg-[#EDD5E2]/65 border border-[#DFC0D1] rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#5E354B]">
-          🌿 <strong>Modo recuperación activo:</strong> tu meta base baja un 25% hoy ({effectiveBaseGoal.toLocaleString('es-ES')} pasos).
+        <div className="mb-3 bg-[#DCE4EC]/75 border border-[#B8CCE0] rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#2B4764]">
+          🛡️ <strong>Refugio activo:</strong> tu meta base baja un 25% hoy ({effectiveBaseGoal.toLocaleString('es-ES')} pasos).
         </div>
       )}
 
       {fineSteps > 0 && (
-        <div className="mb-3 bg-[#FCE8E6] border border-[#F5C6C2] rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-[#9E2A2B]">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          Tienes una multa activa de +{fineSteps.toLocaleString('es-ES')} pasos por un capricho.
+        <div
+          className={`mb-3 border rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
+            fineCleared
+              ? 'bg-[#DCE5D8] border-[#B5CCB0] text-[#2F5329]'
+              : 'bg-[#F2DDD0] border-[#E4C2AE] text-[#7D472D]'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <span>🚩</span>
+            <span>
+              Tramo extra de multa: +{fineSteps.toLocaleString('es-ES')} pasos
+            </span>
+          </span>
+          <span className="font-extrabold">
+            {fineCleared ? 'Superado ✓' : 'Pendiente'}
+          </span>
         </div>
       )}
 
@@ -651,9 +827,9 @@ export function StepsModal({
             {pct}% · {ratio.toFixed(2).replace('.', ',')} / 1,00
           </span>
         </div>
-        <div className="h-3 bg-[#EFEAE0] rounded-full overflow-hidden mb-4">
+        <div className="h-3 bg-[#EFEAE0] rounded-full overflow-hidden mb-4 flex">
           <div
-            className="h-full bg-[#7FA1C3] rounded-full transition-all duration-300"
+            className="h-full bg-[#7FA1C3] transition-all duration-300"
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -927,22 +1103,21 @@ function SleepDurationWheel({ hours, minutes, onChange }) {
   };
 
   return (
-    <div className="relative bg-[#FAF7F2] rounded-3xl border border-[#E6DFD3] overflow-hidden select-none">
+    <div className="relative bg-white/80 rounded-3xl border border-black/10 overflow-hidden select-none">
       <style>{`.hd-wheel::-webkit-scrollbar { display: none; }`}</style>
 
-      {/* Cabecera discreta de columnas */}
-      <div className="grid grid-cols-2 text-center pt-2 pb-1 border-b border-[#EFEAE0] text-[10px] font-extrabold uppercase tracking-wider text-[#8C877E]">
+      <div className="grid grid-cols-2 text-center pt-2 pb-1 border-b border-black/5 text-[10px] font-extrabold uppercase tracking-wider text-[#6F6A61]">
         <span>Horas</span>
         <span>Minutos</span>
       </div>
 
       <div className="relative h-[200px] grid grid-cols-2">
         {/* Banda central estilo ruleta alarma iOS */}
-        <div className="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2 h-10 rounded-2xl bg-[#EDD5E2]/65 border border-[#D9B6C9] z-10" />
+        <div className="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2 h-10 rounded-2xl bg-[#1F201D]/10 border border-[#1F201D]/15 z-10" />
 
         {/* Degradados superior e inferior */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-[#FAF7F2] via-[#FAF7F2]/80 to-transparent z-20" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#FAF7F2] via-[#FAF7F2]/80 to-transparent z-20" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-white/90 via-white/60 to-transparent z-20" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-white/90 via-white/60 to-transparent z-20" />
 
         {/* Columna Horas */}
         <div
@@ -961,7 +1136,7 @@ function SleepDurationWheel({ hours, minutes, onChange }) {
                 className={`w-full h-10 snap-center flex items-center justify-center transition-all ${
                   active
                     ? 'text-xl font-extrabold text-[#1F201D] scale-105'
-                    : 'text-sm font-semibold text-[#9A948A]'
+                    : 'text-sm font-semibold text-[#8C877E]'
                 }`}
               >
                 {h} <span className="text-xs font-bold ml-1">h</span>
@@ -975,7 +1150,7 @@ function SleepDurationWheel({ hours, minutes, onChange }) {
           ref={minutesRef}
           onScroll={handleMinutesScroll}
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-          className="hd-wheel h-full overflow-y-scroll snap-y snap-mandatory py-[80px] relative z-10 border-l border-[#EFEAE0]/80"
+          className="hd-wheel h-full overflow-y-scroll snap-y snap-mandatory py-[80px] relative z-10 border-l border-black/5"
         >
           {WHEEL_MINUTES.map((m) => {
             const active = m === minutes;
@@ -987,7 +1162,7 @@ function SleepDurationWheel({ hours, minutes, onChange }) {
                 className={`w-full h-10 snap-center flex items-center justify-center transition-all ${
                   active
                     ? 'text-xl font-extrabold text-[#1F201D] scale-105'
-                    : 'text-sm font-semibold text-[#9A948A]'
+                    : 'text-sm font-semibold text-[#8C877E]'
                 }`}
               >
                 {String(m).padStart(2, '0')}{' '}
@@ -1036,6 +1211,22 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
       : 0;
   const pct = Math.round(ratio * 100);
   const meetsHoursGoal = totalMinutes > 0 && decimalHours >= sleepGoal;
+  const isCloseToGoal =
+    totalMinutes > 0 && !meetsHoursGoal && decimalHours >= sleepGoal - 1.25;
+
+  // Cambio ambiental dinámico según el descanso seleccionado:
+  // cielo (#DCE4EC) si alcanza/supera objetivo, salvia (#DCE5D8) si está cerca, melocotón (#F2DDD0) si faltan horas
+  const ambientCardStyle = meetsHoursGoal
+    ? { backgroundColor: '#DCE4EC', borderColor: '#B8CCE0' }
+    : isCloseToGoal
+    ? { backgroundColor: '#DCE5D8', borderColor: '#B6CBB0' }
+    : { backgroundColor: '#F2DDD0', borderColor: '#E4C2AE' };
+
+  const ambientLabel = meetsHoursGoal
+    ? 'Descanso óptimo alcanzado ☁️'
+    : isCloseToGoal
+    ? 'Muy cerca de tu objetivo 🌿'
+    : 'Faltan horas para tu objetivo 🍑';
 
   const handleGoodnight = () => {
     onGoodnightCheckIn(nowHHMM);
@@ -1074,7 +1265,7 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
   return (
     <ModalShell
       title="Horario de sueño"
-      subtitle={`Meta: acostarse antes de ${bedtime} o dormir ${sleepGoal}h (proporcional)`}
+      subtitle={`Meta: acostarse antes de ${bedtime} o dormir ${sleepGoal}h`}
       bg="#EDD5E2"
       onClose={onClose}
     >
@@ -1100,28 +1291,22 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
         )}
       </div>
 
-      <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] mb-4 space-y-3">
+      {/* Tarjeta ambiental que cambia suavemente de color al girar la ruleta */}
+      <div
+        style={ambientCardStyle}
+        className="rounded-3xl p-4 border mb-4 space-y-3 transition-colors duration-500"
+      >
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-xs font-extrabold text-[#1F201D]">
               Horas dormidas: {formattedDuration}
             </p>
-            <p className="text-[11px] text-[#8C877E]">
-              Desliza la ruleta como una alarma
+            <p className="text-[11px] font-semibold text-[#524E47]">
+              {ambientLabel}
             </p>
           </div>
-          <span
-            className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
-              meetsHoursGoal
-                ? 'bg-[#DCE5D8] text-[#3D6A37]'
-                : totalMinutes > 0
-                ? 'bg-[#EDD5E2]/80 text-[#7A395D]'
-                : 'bg-[#EFEAE0] text-[#8C877E]'
-            }`}
-          >
-            {meetsHoursGoal
-              ? '100% · Meta ✓'
-              : `${pct}% · ${ratio.toFixed(2).replace('.', ',')} / 1,00`}
+          <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-white/85 text-[#1F201D] shrink-0">
+            {pct}%
           </span>
         </div>
 
@@ -1134,6 +1319,16 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
             setWheelMinutes(m);
           }}
         />
+
+        {/* Puntuación proporcional exacta en tiempo real antes de guardar */}
+        <div className="bg-white/85 rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs border border-black/5">
+          <span className="font-semibold text-[#524E47]">
+            Puntuación proporcional del hábito:
+          </span>
+          <strong className="font-mono text-sm font-extrabold text-[#1F201D]">
+            {ratio.toFixed(2).replace('.', ',')} / 1,00 pts
+          </strong>
+        </div>
 
         {/* Accesos rápidos que giran la ruleta */}
         <div className="flex flex-wrap gap-1.5 justify-center pt-0.5">
@@ -1150,7 +1345,7 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
                   selected
                     ? 'bg-[#1F201D] text-white'
-                    : 'bg-[#FAF7F2] border border-[#E6DFD3] text-[#5E5951]'
+                    : 'bg-white/80 border border-black/10 text-[#1F201D]'
                 }`}
               >
                 {p.label}
@@ -1168,7 +1363,7 @@ export function SleepModal({ log, goals, onGoodnightCheckIn, onSave, onClose }) 
       >
         <Check className="w-4 h-4" />
         {totalMinutes > 0
-          ? `Guardar ${formattedDuration} (${pct}%)`
+          ? `Guardar ${formattedDuration} (${ratio.toFixed(2).replace('.', ',')} / 1,00 pts)`
           : 'Elige una duración en la ruleta'}
       </button>
 
@@ -1356,7 +1551,7 @@ export function FlashChallengeModal({
   return (
     <ModalShell
       title={`Reto flash 24h a ${partnerName || 'tu pareja'}`}
-      subtitle={`Vale +1.0 punto extra si lo cumple en 24h · Te quedan ${remaining}/2 esta semana`}
+      subtitle={`Se envía cubierto en rosa para rascar · Vale +1.0 pt · Quedan ${remaining}/2`}
       bg="#F6E6A8"
       onClose={onClose}
     >
@@ -1419,14 +1614,14 @@ export function RecoveryPromptModal({
 
   return (
     <ModalShell
-      title="¿Activar modo recuperación? 🌿"
+      title="¿Activar Refugio de recuperación? 🛡️"
       subtitle={`Has marcado ${reasonLabel} · Adapta tu día sin penalizar tu Health Score`}
-      bg="#EDD5E2"
+      bg="#DCE4EC"
       onClose={onClose}
     >
       <div className="bg-white rounded-3xl p-4 border border-[#EDE7DC] space-y-3 mb-4 text-xs text-[#3E3B35]">
         <p className="leading-relaxed">
-          Si te apetece bajar el ritmo {dayLabel}, podemos suavizar tus objetivos sin que te baje la nota:
+          Si te apetece bajar el ritmo {dayLabel}, activamos tu <strong>Refugio en cielo sereno</strong> para suavizar exigencias sin bajar tu nota:
         </p>
         <ul className="space-y-2">
           <li className="flex items-start gap-2 bg-[#FAF7F2] p-2.5 rounded-2xl">
@@ -1456,8 +1651,8 @@ export function RecoveryPromptModal({
           }}
           className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
         >
-          <HeartHandshake className="w-4 h-4 text-[#EDD5E2]" />
-          Sí, activar modo recuperación 🌿
+          <HeartHandshake className="w-4 h-4 text-[#DCE4EC]" />
+          Sí, activar Refugio suave 🛡️
         </button>
 
         <button
@@ -1475,8 +1670,7 @@ export function RecoveryPromptModal({
 export function RepairHabitModal({ slipNotif, onConfirmRepair, onClose }) {
   const [selectedPreset, setSelectedPreset] = useState(REPAIR_HABIT_PRESETS[0]);
   const [customHabit, setCustomHabit] = useState('');
-  const defaultWhen = 'today';
-  const [when, setWhen] = useState(defaultWhen);
+  const [when, setWhen] = useState('today');
 
   if (!slipNotif) return null;
 
@@ -1634,7 +1828,7 @@ export function PauseModeModal({
 
   return (
     <ModalShell
-      title="Modo pausa ⏸️"
+      title="Refugio · Modo pausa ⏸️"
       subtitle="Protege tus medias en viajes, exámenes o enfermedad"
       bg="#DCE4EC"
       onClose={onClose}
@@ -1643,10 +1837,10 @@ export function PauseModeModal({
         <div className="bg-[#DCE4EC]/75 border border-[#B8CCE0] rounded-3xl p-4 mb-4 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-extrabold text-[#1F201D]">
-              {activePause.emoji} Pausa activa: {activePause.reason}
+              {activePause.emoji} Refugio activo: {activePause.reason}
             </span>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-[#4F6E8E]">
-              Activa
+              Activo
             </span>
           </div>
           <p className="text-[11px] text-[#3B526B]">
@@ -1762,15 +1956,22 @@ export function WeeklyWrappedModal({
   onClose,
 }) {
   const [nextBet, setNextBet] = useState(currentBet || '');
+  const [voucherTitle, setVoucherTitle] = useState(REWARD_VOUCHER_PRESETS[0]);
   const [claimed, setClaimed] = useState(false);
 
   if (!wrappedData) return null;
+
+  const unlockedSuperVoucher = Boolean(
+    wrappedData.myAvg > 8.5 && wrappedData.partnerAvg > 8.5
+  );
 
   const handleConfirm = async (e) => {
     e.preventDefault();
     await onSaveToJarAndNewBet({
       savePrize: !claimed && Boolean(wrappedData.bet && wrappedData.winnerUid),
       nextBet: isWeeklyBetLocked ? currentBet : nextBet.trim(),
+      unlockVoucher: !claimed && unlockedSuperVoucher,
+      voucherTitle: voucherTitle.trim() || REWARD_VOUCHER_PRESETS[0],
     });
     setClaimed(true);
     onClose();
@@ -1809,6 +2010,45 @@ export function WeeklyWrappedModal({
         </div>
       </div>
 
+      {/* Vale de Recompensa Semanal desbloqueado cuando ambos > 8,5 */}
+      {unlockedSuperVoucher && (
+        <div className="bg-[#F6E6A8]/90 border-2 border-dashed border-[#C9A842] rounded-3xl p-4 mb-4 space-y-2.5">
+          <div className="flex items-center gap-2">
+            <Ticket className="w-4 h-4 text-[#7A6017] shrink-0" />
+            <p className="text-xs font-extrabold text-[#1F201D]">
+              🎟️ ¡Vale de Recompensa Semanal desbloqueado!
+            </p>
+          </div>
+          <p className="text-[11px] text-[#5B460B] leading-snug">
+            Ambos habéis superado el <strong>8,5 de media</strong>. Elegid vuestro vale canjeable en la vida real (se guardará en Pique y Perfil):
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {REWARD_VOUCHER_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setVoucherTitle(preset)}
+                className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-colors ${
+                  voucherTitle === preset
+                    ? 'bg-[#1F201D] text-white border-[#1F201D]'
+                    : 'bg-white/85 text-[#1F201D] border-[#DFC76C]'
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            maxLength={60}
+            value={voucherTitle}
+            onChange={(e) => setVoucherTitle(e.target.value)}
+            placeholder="O personaliza vuestro vale..."
+            className="w-full px-3 py-2 rounded-xl bg-white border border-[#DFC76C] text-xs font-bold focus:outline-none focus:border-[#1F201D]"
+          />
+        </div>
+      )}
+
       {wrappedData.bet && wrappedData.winnerUid && (
         <div className="bg-[#DCE5D8]/70 border border-[#C6D6C0] rounded-2xl p-3.5 mb-4 text-xs text-[#1F201D]">
           🎁 Reto en juego: <strong>{wrappedData.bet}</strong> → se guardará en{' '}
@@ -1843,7 +2083,7 @@ export function WeeklyWrappedModal({
           type="submit"
           className="w-full py-3.5 rounded-2xl bg-[#1F201D] text-white font-bold text-sm"
         >
-          {isWeeklyBetLocked ? 'Guardar reto y cerrar' : 'Empezar nueva semana 🚀'}
+          {isWeeklyBetLocked ? 'Guardar y cerrar semana ✓' : 'Empezar nueva semana 🚀'}
         </button>
       </form>
     </ModalShell>
@@ -2076,7 +2316,7 @@ export function PartnerRingModal({
               </div>
               <p className="text-xs text-[#7B756C]">
                 {isPaused
-                  ? `Modo pausa (${partnerPause?.reason || 'Pausa'}) ⏸️`
+                  ? `Refugio (${partnerPause?.reason || 'Pausa'}) ⏸️`
                   : isRestDay
                   ? 'Día libre protegido 🏖️'
                   : `${partnerScoreObj.completed} de ${partnerScoreObj.total} hábitos completados ${dayLabel}`}
@@ -2097,8 +2337,8 @@ export function PartnerRingModal({
           {(partnerLog?.recoveryMode || partnerScoreObj.bonusPoints > 0) && (
             <div className="flex flex-wrap items-center justify-center gap-1.5 mb-2">
               {partnerLog?.recoveryMode && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EDD5E2]/80 text-[#7A395D]">
-                  🌿 Modo suave
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DCE4EC] text-[#2B4764]">
+                  🛡️ Refugio suave
                 </span>
               )}
               {partnerScoreObj.bonusPoints > 0 && (

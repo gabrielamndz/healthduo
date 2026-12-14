@@ -12,6 +12,8 @@ import {
   Lock,
   CheckCircle2,
   X,
+  BarChart2,
+  Activity,
 } from 'lucide-react';
 import {
   getWeekKeysForDate,
@@ -30,7 +32,6 @@ import {
   getStepsProgress,
   getSleepProgress,
   formatSleepDuration,
-  getEffectiveStepsGoal,
   getPauseForDate,
   getFineStepsForUserOnDate,
   computeAutoCorrelations,
@@ -38,55 +39,97 @@ import {
 } from '../utils/habits';
 import UserAvatar from './UserAvatar';
 
-function getHeatmapCellStyle(
-  score,
-  isRestDay,
-  isPausedDay,
+function getRiverStoneCellLook(
+  cell,
   mode,
-  isFuture,
+  hasPartner,
   myChartColor,
   partnerChartColor
 ) {
-  if (isFuture) {
+  if (cell.isFuture) {
     return {
-      className: 'bg-transparent border border-dashed border-[#E6DFD3]',
-      style: undefined,
-    };
-  }
-  if (isPausedDay) {
-    return {
-      className: 'bg-[#E4ECF4] border border-[#B8CCE0]',
-      style: undefined,
-    };
-  }
-  if (isRestDay) {
-    return {
-      className: 'bg-[#F6E6A8] border border-[#DFC76C]',
+      className: 'bg-[#FAF7F2] border border-dashed border-[#E2DBD0] text-[#CFC8BC]',
       style: undefined,
     };
   }
 
-  if (mode === 'both') {
-    if (score === 0) return { className: 'bg-[#F3EFE8]', style: undefined };
-    if (score < 5) return { className: 'bg-[#E9E4D8]', style: undefined };
-    if (score < 6) return { className: 'bg-[#D3DFD0]', style: undefined };
-    if (score < 8) return { className: 'bg-[#9DC097]', style: undefined };
-    return { className: 'bg-[#5B7A56]', style: undefined };
+  // Azul cielo (#DCE4EC) para días libres o Modo Pausa
+  if (mode === 'stones') {
+    if (cell.myPause || cell.partnerPause || cell.myRest || cell.partnerRest) {
+      return {
+        className: 'bg-[#DCE4EC] border border-[#B8CCE0] text-[#28425C]',
+        style: undefined,
+      };
+    }
+
+    const meMet = cell.myScore >= 7.0;
+    const partnerMet = hasPartner ? cell.partnerScore >= 7.0 : false;
+
+    // Salvia sólido (#DCE5D8) si ambos cumplieron
+    if (hasPartner && meMet && partnerMet) {
+      return {
+        className: 'bg-[#DCE5D8] border border-[#B5CCB0] text-[#1F201D]',
+        style: undefined,
+      };
+    }
+    if (!hasPartner && meMet) {
+      return {
+        className: 'bg-[#DCE5D8] border border-[#B5CCB0] text-[#1F201D]',
+        style: undefined,
+      };
+    }
+
+    // Degradado diagonal salvia/rosa (#DCE5D8 / #EDD5E2) si cumplió uno
+    if (hasPartner && (meMet || partnerMet)) {
+      return {
+        className: 'border border-[#D5C9CF] text-[#1F201D]',
+        style: {
+          background: meMet
+            ? 'linear-gradient(135deg, #DCE5D8 50%, #EDD5E2 50%)'
+            : 'linear-gradient(135deg, #EDD5E2 50%, #DCE5D8 50%)',
+        },
+      };
+    }
+
+    if (cell.myScore > 0 || cell.partnerScore > 0) {
+      return {
+        className: 'bg-[#EFEAE0] border border-[#E2DBD0] text-[#524E47]',
+        style: undefined,
+      };
+    }
+
+    return {
+      className: 'bg-[#F5F1E9] border border-[#EAE3D7] text-[#8C877E]',
+      style: undefined,
+    };
   }
 
-  if (score === 0) {
-    return { className: 'bg-[#F3EFE8]', style: undefined };
+  if (cell.isPausedDay || cell.isRestDay) {
+    return {
+      className: 'bg-[#DCE4EC] border border-[#B8CCE0] text-[#28425C]',
+      style: undefined,
+    };
+  }
+
+  if (cell.score === 0) {
+    return {
+      className: 'bg-[#F3EFE8] border border-[#E6DFD3] text-[#8C877E]',
+      style: undefined,
+    };
   }
 
   const palette =
     mode === 'partner' ? partnerChartColor.heatmap : myChartColor.heatmap;
   let hex = palette[0];
-  if (score >= 9) hex = palette[3];
-  else if (score >= 7) hex = palette[2];
-  else if (score >= 4) hex = palette[1];
+  if (cell.score >= 9) hex = palette[3];
+  else if (cell.score >= 7) hex = palette[2];
+  else if (cell.score >= 4) hex = palette[1];
 
   return {
-    className: '',
+    className:
+      cell.score >= 7
+        ? 'border border-black/10 text-white'
+        : 'border border-black/5 text-[#1F201D]',
     style: { backgroundColor: hex },
   };
 }
@@ -165,6 +208,28 @@ function getDayHabitSummary(habitId, log, goals, fineSteps = 0) {
   return { done, text: done ? 'hecho ✓' : 'pendiente' };
 }
 
+function buildSmoothSvgPath(points) {
+  if (!points.length) return '';
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i === 0 ? i : i - 1];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2 < points.length ? i + 2 : i + 1];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(
+      1
+    )} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
 export default function WeeklyView({
   myProfile,
   partnerProfile,
@@ -189,13 +254,14 @@ export default function WeeklyView({
   onOpenWrapped,
 }) {
   const [viewMode, setViewMode] = useState('week');
+  const [weekChartMode, setWeekChartMode] = useState('bars'); // 'bars' | 'pulse'
   const [showMonthHabitsBreakdown, setShowMonthHabitsBreakdown] = useState(false);
   const [showPendingChallenges, setShowPendingChallenges] = useState(false);
   const [selectedBarKey, setSelectedBarKey] = useState(null);
 
   const [editingBet, setEditingBet] = useState(false);
   const [betDraft, setBetDraft] = useState(weeklyBet || '');
-  const [heatmapMode, setHeatmapMode] = useState('me');
+  const [heatmapMode, setHeatmapMode] = useState('stones'); // 'stones' | 'me' | 'partner'
   const [selectedCell, setSelectedCell] = useState(null);
 
   // Semana actual empezando en Lunes (Lun -> Dom)
@@ -256,10 +322,12 @@ export default function WeeklyView({
             myCompleted: 0,
             myRest: false,
             myPaused: null,
+            myRes: null,
             partnerScore: 0,
             partnerCompleted: 0,
             partnerRest: false,
             partnerPaused: null,
+            partnerRes: null,
           };
         }
         const myPause = getPauseForDate(myPausePeriods, d.key);
@@ -299,6 +367,10 @@ export default function WeeklyView({
               total: 5,
               isRestDay: false,
               isPausedDay: false,
+              habitContributions: [],
+              sleepPairBonus: false,
+              flashBonus: 0,
+              repairBonus: 0,
             };
         return {
           ...d,
@@ -306,10 +378,12 @@ export default function WeeklyView({
           myCompleted: myRes.completed,
           myRest: myRes.isRestDay,
           myPaused: myPause,
+          myRes,
           partnerScore: partnerRes.score,
           partnerCompleted: partnerRes.completed,
           partnerRest: partnerRes.isRestDay,
           partnerPaused: partnerPause,
+          partnerRes,
         };
       }),
     [
@@ -568,12 +642,6 @@ export default function WeeklyView({
           score = partnerRes.score;
           isRestDay = partnerRes.isRestDay;
           isPausedDay = Boolean(partnerPause);
-        } else if (heatmapMode === 'both') {
-          score = partnerProfile
-            ? Math.min(myRes.score, partnerRes.score)
-            : myRes.score;
-          isRestDay = myRes.isRestDay && partnerRes.isRestDay;
-          isPausedDay = Boolean(myPause && partnerPause);
         }
 
         return {
@@ -614,17 +682,43 @@ export default function WeeklyView({
   );
 
   const pendingChallenges = (betJar || []).filter((item) => !item.redeemed);
-  const activeLegendShades =
-    heatmapMode === 'partner'
-      ? partnerChartColor.heatmap
-      : heatmapMode === 'both'
-      ? ['#E9E4D8', '#D3DFD0', '#9DC097', '#5B7A56']
-      : myChartColor.heatmap;
 
-  const sharedCustomHabits = useMemo(
-    () => myCustomHabits.filter((h) => h.shared),
-    [myCustomHabits]
-  );
+  // Geometría SVG para Pulso Semanal Superpuesto
+  const pulseSvg = useMemo(() => {
+    const w = 310;
+    const h = 112;
+    const padX = 22;
+    const padTop = 14;
+    const padBottom = 14;
+    const usableW = w - padX * 2;
+    const usableH = h - padTop - padBottom;
+
+    const toY = (sc) => {
+      const clamped = Math.min(10.5, Math.max(0, sc));
+      return padTop + usableH - (clamped / 10.5) * usableH;
+    };
+
+    const pts = dailyData.map((d, idx) => {
+      const x = padX + (idx / 6) * usableW;
+      return {
+        ...d,
+        x,
+        myY: toY(d.myScore),
+        partnerY: toY(d.partnerScore),
+      };
+    });
+
+    const elapsedPts = pts.filter((p) => !p.isFuture);
+    const myPath = buildSmoothSvgPath(
+      elapsedPts.map((p) => ({ x: p.x, y: p.myY }))
+    );
+    const partnerPath = partnerProfile
+      ? buildSmoothSvgPath(elapsedPts.map((p) => ({ x: p.x, y: p.partnerY })))
+      : '';
+    const threshold8Y = toY(8.0);
+
+    return { w, h, padX, usableW, pts, elapsedPts, myPath, partnerPath, threshold8Y };
+  }, [dailyData, partnerProfile]);
 
   return (
     <div className="space-y-4 pb-28">
@@ -896,7 +990,7 @@ export default function WeeklyView({
             </div>
           )}
 
-          {/* 3. Gráfica de evolución de esta semana (Lunes a Domingo) + Detalle al pulsar las barritas */}
+          {/* 3. Barras Diarias + Pulso Semanal Superpuesto + Acordeón Táctil de Desglose Diario */}
           <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC]">
             <div className="flex items-start justify-between gap-2 mb-3">
               <div>
@@ -907,7 +1001,10 @@ export default function WeeklyView({
                   <span className="flex items-center gap-1.5">
                     <span
                       className="w-2.5 h-2.5 rounded-full"
-                      style={{ backgroundColor: myChartColor.bar }}
+                      style={{
+                        backgroundColor:
+                          weekChartMode === 'pulse' ? '#5B7A56' : myChartColor.bar,
+                      }}
                     />
                     Tú
                   </span>
@@ -915,7 +1012,12 @@ export default function WeeklyView({
                     <span className="flex items-center gap-1.5">
                       <span
                         className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: partnerChartColor.bar }}
+                        style={{
+                          backgroundColor:
+                            weekChartMode === 'pulse'
+                              ? '#8C5374'
+                              : partnerChartColor.bar,
+                        }}
                       />
                       {partnerProfile.firstName}
                     </span>
@@ -923,252 +1025,512 @@ export default function WeeklyView({
                 </div>
               </div>
 
-              {/* Selector discreto de color de jugador (solo bloquea el color que ya tiene la pareja) */}
-              <div
-                className="flex items-center gap-1.5 bg-[#FAF7F2] px-2 py-1.5 rounded-full border border-[#EAE3D7] shrink-0"
-                title="Elige tu color en las gráficas"
-              >
-                {PLAYER_COLORS.map((c) => {
-                  const isMine = myChartColor.id === c.id;
-                  const isTakenByPartner = Boolean(
-                    partnerProfile && partnerChartColor.id === c.id
-                  );
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      disabled={isTakenByPartner}
-                      onClick={() => onSaveChartColor && onSaveChartColor(c.id)}
-                      title={
-                        isTakenByPartner
-                          ? `${c.name} (usado por ${partnerProfile.firstName})`
-                          : isMine
-                          ? `${c.name} (tu color)`
-                          : `Elegir ${c.name}`
-                      }
-                      aria-label={c.name}
-                      className={`w-4 h-4 rounded-full flex items-center justify-center transition-transform ${
-                        isMine
-                          ? 'ring-2 ring-[#1F201D] ring-offset-1 scale-110'
-                          : isTakenByPartner
-                          ? 'opacity-25 cursor-not-allowed'
-                          : 'hover:scale-110 active:scale-95'
-                      }`}
-                      style={{ backgroundColor: c.bar }}
-                    >
-                      {isMine && (
-                        <Check className="w-2.5 h-2.5 text-[#1F201D] stroke-[3]" />
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                {/* Selector Barras vs Pulso */}
+                <div className="bg-[#FAF7F2] p-0.5 rounded-xl border border-[#EAE3D7] flex text-[10px] font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setWeekChartMode('bars')}
+                    className={`px-2 py-1 rounded-lg flex items-center gap-1 transition-colors ${
+                      weekChartMode === 'bars'
+                        ? 'bg-[#1F201D] text-white'
+                        : 'text-[#7B756C]'
+                    }`}
+                  >
+                    <BarChart2 className="w-3 h-3" />
+                    Barras
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWeekChartMode('pulse')}
+                    className={`px-2 py-1 rounded-lg flex items-center gap-1 transition-colors ${
+                      weekChartMode === 'pulse'
+                        ? 'bg-[#1F201D] text-white'
+                        : 'text-[#7B756C]'
+                    }`}
+                  >
+                    <Activity className="w-3 h-3" />
+                    Pulso
+                  </button>
+                </div>
+
+                {/* Selector discreto de color en barras */}
+                {weekChartMode === 'bars' && (
+                  <div
+                    className="flex items-center gap-1.5 bg-[#FAF7F2] px-2 py-1 rounded-full border border-[#EAE3D7]"
+                    title="Elige tu color en las barras"
+                  >
+                    {PLAYER_COLORS.map((c) => {
+                      const isMine = myChartColor.id === c.id;
+                      const isTakenByPartner = Boolean(
+                        partnerProfile && partnerChartColor.id === c.id
+                      );
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          disabled={isTakenByPartner}
+                          onClick={() =>
+                            onSaveChartColor && onSaveChartColor(c.id)
+                          }
+                          title={
+                            isTakenByPartner
+                              ? `${c.name} (usado por ${partnerProfile.firstName})`
+                              : isMine
+                              ? `${c.name} (tu color)`
+                              : `Elegir ${c.name}`
+                          }
+                          aria-label={c.name}
+                          className={`w-3.5 h-3.5 rounded-full flex items-center justify-center transition-transform ${
+                            isMine
+                              ? 'ring-2 ring-[#1F201D] ring-offset-1 scale-110'
+                              : isTakenByPartner
+                              ? 'opacity-25 cursor-not-allowed'
+                              : 'hover:scale-110 active:scale-95'
+                          }`}
+                          style={{ backgroundColor: c.bar }}
+                        >
+                          {isMine && (
+                            <Check className="w-2 h-2 text-[#1F201D] stroke-[3]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5 items-end h-36 pt-2">
-              {dailyData.map((d) => {
-                const isSelected = selectedBarDay?.key === d.key;
-                return (
-                  <button
-                    key={d.key}
-                    type="button"
-                    disabled={d.isFuture}
-                    onClick={() =>
-                      setSelectedBarKey((prev) =>
-                        prev === d.key ? null : d.key
-                      )
-                    }
-                    className={`flex flex-col items-center h-full justify-end rounded-2xl py-1.5 transition-all ${
-                      d.isFuture
-                        ? 'cursor-default'
-                        : isSelected
-                        ? 'bg-[#FAF7F2] ring-1 ring-[#1F201D]/25'
-                        : 'hover:bg-[#FAF7F2]/70 active:scale-95'
-                    }`}
-                  >
-                    <div className="w-full flex items-end justify-center gap-1 h-24">
-                      <div
-                        className="w-2.5 rounded-full transition-all duration-500"
-                        style={{
-                          height: d.isFuture
-                            ? '10%'
-                            : d.myPaused
-                            ? '35%'
-                            : `${Math.max(8, (d.myScore / 10) * 100)}%`,
-                          backgroundColor: d.isFuture
-                            ? '#EFEAE0'
-                            : d.myPaused
-                            ? '#B7CEE4'
-                            : d.myRest
-                            ? '#EAD07A'
-                            : myChartColor.bar,
-                        }}
-                      />
-                      {partnerProfile && (
+            {/* MODO 1: BARRAS DIARIAS */}
+            {weekChartMode === 'bars' && (
+              <div className="grid grid-cols-7 gap-1.5 items-end h-36 pt-2">
+                {dailyData.map((d) => {
+                  const isSelected = selectedBarDay?.key === d.key;
+                  return (
+                    <button
+                      key={d.key}
+                      type="button"
+                      disabled={d.isFuture}
+                      onClick={() =>
+                        setSelectedBarKey((prev) =>
+                          prev === d.key ? null : d.key
+                        )
+                      }
+                      className={`flex flex-col items-center h-full justify-end rounded-2xl py-1.5 transition-all ${
+                        d.isFuture
+                          ? 'cursor-default'
+                          : isSelected
+                          ? 'bg-[#FAF7F2] ring-1 ring-[#1F201D]/25'
+                          : 'hover:bg-[#FAF7F2]/70 active:scale-95'
+                      }`}
+                    >
+                      <div className="w-full flex items-end justify-center gap-1 h-24">
                         <div
                           className="w-2.5 rounded-full transition-all duration-500"
                           style={{
                             height: d.isFuture
                               ? '10%'
-                              : d.partnerPaused
+                              : d.myPaused
                               ? '35%'
-                              : `${Math.max(8, (d.partnerScore / 10) * 100)}%`,
+                              : `${Math.max(8, (d.myScore / 10) * 100)}%`,
                             backgroundColor: d.isFuture
                               ? '#EFEAE0'
-                              : d.partnerPaused
+                              : d.myPaused
                               ? '#B7CEE4'
-                              : d.partnerRest
+                              : d.myRest
                               ? '#EAD07A'
-                              : partnerChartColor.bar,
+                              : myChartColor.bar,
                           }}
                         />
-                      )}
-                    </div>
-                    <span
-                      className={`text-[11px] mt-2 font-semibold ${
-                        isSelected || d.isToday
-                          ? 'text-[#1F201D] font-extrabold'
-                          : d.isFuture
-                          ? 'text-[#C5BEB2]'
-                          : 'text-[#8C877E]'
-                      }`}
-                    >
-                      {d.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {!selectedBarDay ? (
-              <p className="text-[10px] font-semibold text-[#8C877E] text-center mt-2">
-                Pulsa en las barritas de un día para ver el cumplimiento por hábitos
-              </p>
-            ) : (
-              <div className="mt-3 pt-3 border-t border-[#F0EAE0] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-[#1F201D] capitalize">
-                      {formatShortDate(selectedBarDay.key)}
-                    </p>
-                    <p className="text-[11px] text-[#5E5951] font-semibold">
-                      Tú:{' '}
-                      <strong>
-                        {selectedBarDay.myPaused
-                          ? `Pausa (${selectedBarDay.myPaused.reason}) ⏸️`
-                          : selectedBarDay.myRest
-                          ? 'Día libre 🏖️'
-                          : `${selectedBarDay.myScore.toFixed(1)}/10`}
-                      </strong>
-                      {partnerProfile && (
-                        <>
-                          {' '}
-                          · {partnerProfile.firstName}:{' '}
-                          <strong>
-                            {selectedBarDay.partnerPaused
-                              ? `Pausa (${selectedBarDay.partnerPaused.reason}) ⏸️`
-                              : selectedBarDay.partnerRest
-                              ? 'Día libre 🏖️'
-                              : `${selectedBarDay.partnerScore.toFixed(1)}/10`}
-                          </strong>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedBarKey(null)}
-                    className="w-7 h-7 rounded-full bg-[#FAF7F2] border border-[#EAE3D7] flex items-center justify-center text-[#6F6A61] shrink-0"
-                    aria-label="Cerrar detalle del día"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="space-y-1.5">
-                  {[...CORE_HABITS, ...sharedCustomHabits].map((h) => {
-                    const mySum = getDayHabitSummary(
-                      h.id,
-                      myLogs[selectedBarDay.key],
-                      myGoals,
-                      h.id === 'steps'
-                        ? getFineStepsForUserOnDate(
-                            fines,
-                            myUid,
-                            selectedBarDay.key
-                          )
-                        : 0
-                    );
-                    const partnerSum = partnerProfile
-                      ? getDayHabitSummary(
-                          h.id,
-                          partnerLogs[selectedBarDay.key],
-                          partnerGoals,
-                          h.id === 'steps'
-                            ? getFineStepsForUserOnDate(
-                                fines,
-                                partnerUid,
-                                selectedBarDay.key
-                              )
-                            : 0
-                        )
-                      : null;
-
-                    return (
-                      <div
-                        key={h.id}
-                        className="flex items-center justify-between px-3 py-2 rounded-2xl"
-                        style={{ backgroundColor: h.bg || '#F6E6A8' }}
-                      >
-                        <div className="min-w-0 pr-2">
-                          <p className="text-xs font-extrabold text-[#1F201D] truncate">
-                            {h.title}
-                          </p>
-                          <p className="text-[11px] text-[#5B574F]">
-                            Tú: <strong>{mySum.text}</strong>
-                            {partnerProfile && partnerSum && (
-                              <>
-                                {' '}
-                                · {partnerProfile.firstName}:{' '}
-                                <strong>{partnerSum.text}</strong>
-                              </>
-                            )}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          <span
-                            title="Tú"
-                            className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold"
+                        {partnerProfile && (
+                          <div
+                            className="w-2.5 rounded-full transition-all duration-500"
                             style={{
-                              backgroundColor: mySum.done
-                                ? myChartColor.bar
-                                : 'rgba(255,255,255,0.65)',
-                              color: mySum.done ? '#1F201D' : '#9A948A',
+                              height: d.isFuture
+                                ? '10%'
+                                : d.partnerPaused
+                                ? '35%'
+                                : `${Math.max(8, (d.partnerScore / 10) * 100)}%`,
+                              backgroundColor: d.isFuture
+                                ? '#EFEAE0'
+                                : d.partnerPaused
+                                ? '#B7CEE4'
+                                : d.partnerRest
+                                ? '#EAD07A'
+                                : partnerChartColor.bar,
                             }}
-                          >
-                            {mySum.done ? '✓' : '·'}
-                          </span>
-                          {partnerProfile && partnerSum && (
-                            <span
-                              title={partnerProfile.firstName}
-                              className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold"
-                              style={{
-                                backgroundColor: partnerSum.done
-                                  ? partnerChartColor.bar
-                                  : 'rgba(255,255,255,0.65)',
-                                color: partnerSum.done ? '#1F201D' : '#9A948A',
-                              }}
-                            >
-                              {partnerSum.done ? '✓' : '·'}
-                            </span>
-                          )}
-                        </div>
+                          />
+                        )}
                       </div>
+                      <span
+                        className={`text-[11px] mt-2 font-semibold ${
+                          isSelected || d.isToday
+                            ? 'text-[#1F201D] font-extrabold'
+                            : d.isFuture
+                            ? 'text-[#C5BEB2]'
+                            : 'text-[#8C877E]'
+                        }`}
+                      >
+                        {d.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* MODO 2: PULSO SEMANAL SUPERPUESTO (Curvas SVG salvia vs rosa + degradado mantequilla > 8.0) */}
+            {weekChartMode === 'pulse' && (
+              <div className="bg-[#FAF7F2] rounded-2xl p-2.5 border border-[#EAE3D7]">
+                <svg
+                  viewBox={`0 0 ${pulseSvg.w} ${pulseSvg.h}`}
+                  className="w-full h-32 overflow-visible"
+                >
+                  <defs>
+                    <linearGradient
+                      id="hd-butter-zone"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop offset="0%" stopColor="#F6E6A8" stopOpacity="0.88" />
+                      <stop offset="100%" stopColor="#F6E6A8" stopOpacity="0.12" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Bandas en mantequilla donde ambos superan el 8,0 */}
+                  {pulseSvg.elapsedPts.map((pt, i) => {
+                    const bothAbove8 =
+                      partnerProfile &&
+                      !pt.myPaused &&
+                      !pt.partnerPaused &&
+                      pt.myScore > 8.0 &&
+                      pt.partnerScore > 8.0;
+                    if (!bothAbove8) return null;
+                    const colW = pulseSvg.usableW / 6;
+                    return (
+                      <rect
+                        key={pt.key}
+                        x={Math.max(0, pt.x - colW * 0.48)}
+                        y={6}
+                        width={colW * 0.96}
+                        height={pulseSvg.h - 12}
+                        rx={10}
+                        fill="url(#hd-butter-zone)"
+                      />
+                    );
+                  })}
+
+                  {/* Línea guía umbral 8,0 */}
+                  <line
+                    x1={10}
+                    y1={pulseSvg.threshold8Y}
+                    x2={pulseSvg.w - 10}
+                    y2={pulseSvg.threshold8Y}
+                    stroke="#D9CEB8"
+                    strokeDasharray="3 3"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={pulseSvg.w - 12}
+                    y={pulseSvg.threshold8Y - 3}
+                    textAnchor="end"
+                    fontSize="8"
+                    fontWeight="700"
+                    fill="#9A948A"
+                  >
+                    8.0 sintonía
+                  </text>
+
+                  {/* Curva suave Pareja (Rosa #CE92B4) */}
+                  {partnerProfile && pulseSvg.partnerPath && (
+                    <path
+                      d={pulseSvg.partnerPath}
+                      fill="none"
+                      stroke="#CE92B4"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                    />
+                  )}
+
+                  {/* Curva suave Mía (Salvia #6F9B67) */}
+                  {pulseSvg.myPath && (
+                    <path
+                      d={pulseSvg.myPath}
+                      fill="none"
+                      stroke="#6F9B67"
+                      strokeWidth="3.2"
+                      strokeLinecap="round"
+                    />
+                  )}
+
+                  {/* Puntos interactivos por día */}
+                  {pulseSvg.pts.map((pt) => {
+                    if (pt.isFuture) return null;
+                    const isSel = selectedBarDay?.key === pt.key;
+                    return (
+                      <g
+                        key={pt.key}
+                        className="cursor-pointer"
+                        onClick={() =>
+                          setSelectedBarKey((prev) =>
+                            prev === pt.key ? null : pt.key
+                          )
+                        }
+                      >
+                        <circle
+                          cx={pt.x}
+                          cy={pt.myY}
+                          r={isSel ? 5.5 : 4}
+                          fill="#DCE5D8"
+                          stroke="#5B7A56"
+                          strokeWidth="2"
+                        />
+                        {partnerProfile && (
+                          <circle
+                            cx={pt.x}
+                            cy={pt.partnerY}
+                            r={isSel ? 5 : 3.5}
+                            fill="#EDD5E2"
+                            stroke="#8C5374"
+                            strokeWidth="2"
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+
+                <div className="grid grid-cols-7 text-center mt-1">
+                  {dailyData.map((d) => {
+                    const isSelected = selectedBarDay?.key === d.key;
+                    return (
+                      <button
+                        key={d.key}
+                        type="button"
+                        disabled={d.isFuture}
+                        onClick={() =>
+                          setSelectedBarKey((prev) =>
+                            prev === d.key ? null : d.key
+                          )
+                        }
+                        className={`text-[11px] font-semibold py-0.5 rounded-lg ${
+                          isSelected || d.isToday
+                            ? 'text-[#1F201D] font-extrabold'
+                            : d.isFuture
+                            ? 'text-[#C5BEB2]'
+                            : 'text-[#8C877E]'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
                     );
                   })}
                 </div>
               </div>
+            )}
+
+            {/* Acordeón Táctil de Desglose Diario proporcional */}
+            <div
+              className={`grid transition-all duration-300 ease-out ${
+                selectedBarDay
+                  ? 'grid-rows-[1fr] opacity-100 mt-3 pt-3 border-t border-[#F0EAE0]'
+                  : 'grid-rows-[0fr] opacity-0'
+              }`}
+            >
+              <div className="overflow-hidden">
+                {selectedBarDay && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#1F201D] capitalize">
+                          {formatShortDate(selectedBarDay.key)}
+                        </p>
+                        <p className="text-[11px] text-[#5E5951] font-semibold">
+                          Tú:{' '}
+                          <strong>
+                            {selectedBarDay.myPaused
+                              ? `Refugio (${selectedBarDay.myPaused.reason}) ⏸️`
+                              : selectedBarDay.myRest
+                              ? 'Día libre 🏖️'
+                              : `${selectedBarDay.myScore.toFixed(1)}/10`}
+                          </strong>
+                          {partnerProfile && (
+                            <>
+                              {' '}
+                              · {partnerProfile.firstName}:{' '}
+                              <strong>
+                                {selectedBarDay.partnerPaused
+                                  ? `Refugio (${selectedBarDay.partnerPaused.reason}) ⏸️`
+                                  : selectedBarDay.partnerRest
+                                  ? 'Día libre 🏖️'
+                                  : `${selectedBarDay.partnerScore.toFixed(1)}/10`}
+                              </strong>
+                            </>
+                          )}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedBarKey(null)}
+                        className="w-7 h-7 rounded-full bg-[#FAF7F2] border border-[#EAE3D7] flex items-center justify-center text-[#6F6A61] shrink-0"
+                        aria-label="Cerrar detalle del día"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Bloques proporcionales base por hábito */}
+                    {selectedBarDay.myPaused || selectedBarDay.myRest ? (
+                      <div className="rounded-2xl px-3.5 py-3 bg-[#DCE4EC]/70 border border-[#B8CCE0] text-xs font-bold text-[#28425C]">
+                        {selectedBarDay.myPaused
+                          ? `🛡️ Refugio de pausa activo (${selectedBarDay.myPaused.reason}) · No penaliza tu media`
+                          : '🏖️ Día libre activado · 10,0 / 10 pts protegidos'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#8C877E]">
+                          Bloques proporcionales base
+                        </p>
+                        {(selectedBarDay.myRes?.habitContributions || []).map(
+                          (item) => {
+                            const fillPct = Math.round(item.ratio * 100);
+                            const mySum = getDayHabitSummary(
+                              item.id,
+                              myLogs[selectedBarDay.key],
+                              myGoals,
+                              item.id === 'steps'
+                                ? getFineStepsForUserOnDate(
+                                    fines,
+                                    myUid,
+                                    selectedBarDay.key
+                                  )
+                                : 0
+                            );
+                            const partnerSum = partnerProfile
+                              ? getDayHabitSummary(
+                                  item.id,
+                                  partnerLogs[selectedBarDay.key],
+                                  partnerGoals,
+                                  item.id === 'steps'
+                                    ? getFineStepsForUserOnDate(
+                                        fines,
+                                        partnerUid,
+                                        selectedBarDay.key
+                                      )
+                                    : 0
+                                )
+                              : null;
+
+                            return (
+                              <div
+                                key={item.id}
+                                className="relative overflow-hidden rounded-2xl bg-[#FAF7F2] border border-[#EAE3D7] px-3.5 py-2.5"
+                              >
+                                {/* Relleno proporcional al peso ganado */}
+                                {!item.isFlexibleRest && fillPct > 0 && (
+                                  <div
+                                    className="absolute inset-y-0 left-0 transition-all duration-500"
+                                    style={{
+                                      width: `${fillPct}%`,
+                                      backgroundColor: item.bg,
+                                      opacity: 0.78,
+                                    }}
+                                  />
+                                )}
+
+                                <div className="relative z-10 flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-extrabold text-[#1F201D] truncate">
+                                      {item.title}
+                                    </p>
+                                    <p className="text-[11px] text-[#524E47] truncate">
+                                      Tú: <strong>{mySum.text}</strong>
+                                      {partnerProfile && partnerSum && (
+                                        <>
+                                          {' '}
+                                          · {partnerProfile.firstName}:{' '}
+                                          <strong>{partnerSum.text}</strong>
+                                        </>
+                                      )}
+                                    </p>
+                                  </div>
+
+                                  <span className="font-mono text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-white/85 text-[#1F201D] border border-black/5 shrink-0">
+                                    {item.isFlexibleRest
+                                      ? 'Descanso'
+                                      : `+${item.earnedPoints
+                                          .toFixed(2)
+                                          .replace('.', ',')} / ${item.maxPoints
+                                          .toFixed(2)
+                                          .replace('.', ',')} pts`}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          }
+                        )}
+
+                        {/* Sección diferenciada de Extras (+0,5 y +1,0) */}
+                        <div className="pt-1">
+                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#8C877E] mb-1.5">
+                            Extras del día
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                                selectedBarDay.myRes?.sleepPairBonus
+                                  ? 'bg-[#EDD5E2] border-[#D6B1C6] text-[#1F201D]'
+                                  : 'bg-[#FAF7F2] border-[#E6DFD3] text-[#9A948A]'
+                              }`}
+                            >
+                              🌙 +0,5 Sueño en pareja{' '}
+                              {selectedBarDay.myRes?.sleepPairBonus ? '✓' : ''}
+                            </span>
+
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                                (selectedBarDay.myRes?.repairBonus || 0) > 0
+                                  ? 'bg-[#DCE5D8] border-[#B5CCB0] text-[#1F201D]'
+                                  : 'bg-[#FAF7F2] border-[#E6DFD3] text-[#9A948A]'
+                              }`}
+                            >
+                              🌱 +0,5 Reparación{' '}
+                              {(selectedBarDay.myRes?.repairBonus || 0) > 0
+                                ? `(+${selectedBarDay.myRes.repairBonus
+                                    .toFixed(1)
+                                    .replace('.', ',')})`
+                                : ''}
+                            </span>
+
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                                (selectedBarDay.myRes?.flashBonus || 0) > 0
+                                  ? 'bg-[#F6E6A8] border-[#DFC76C] text-[#1F201D]'
+                                  : 'bg-[#FAF7F2] border-[#E6DFD3] text-[#9A948A]'
+                              }`}
+                            >
+                              ⚡ +1,0 Reto 24h{' '}
+                              {(selectedBarDay.myRes?.flashBonus || 0) > 0
+                                ? `(+${selectedBarDay.myRes.flashBonus
+                                    .toFixed(1)
+                                    .replace('.', ',')})`
+                                : ''}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {!selectedBarDay && (
+              <p className="text-[10px] font-semibold text-[#8C877E] text-center mt-2">
+                Pulsa en un día para abrir el acordeón de puntos proporcionales y extras
+              </p>
             )}
           </div>
 
@@ -1295,15 +1657,45 @@ export default function WeeklyView({
             </div>
           </div>
 
-          {/* 2. Mapa mensual tipo Heatmap */}
-          <div className="bg-white/90 rounded-[28px] p-5 border border-[#EDE7DC]">
-            <div className="flex items-center justify-between gap-2 mb-3">
+          {/* 2. Mapa Mensual tipo "Piedras de Río" */}
+          <div className="bg-[#FAF7F2] rounded-[28px] p-5 border border-[#E6DFD3] shadow-[0_4px_20px_rgba(31,32,29,0.03)] relative overflow-hidden">
+            {/* Filtro SVG de textura sutil tipo papel */}
+            <svg className="sr-only" aria-hidden="true">
+              <defs>
+                <filter id="hd-paper-texture">
+                  <feTurbulence
+                    type="fractalNoise"
+                    baseFrequency="0.85"
+                    numOctaves="2"
+                    stitchTiles="stitch"
+                  />
+                  <feColorMatrix type="saturate" values="0" />
+                </filter>
+              </defs>
+            </svg>
+            <div
+              className="pointer-events-none absolute inset-0 opacity-[0.04]"
+              style={{ filter: 'url(#hd-paper-texture)' }}
+            />
+
+            <div className="relative z-10 flex items-center justify-between gap-2 mb-3">
               <h3 className="text-sm font-extrabold text-[#1F201D] flex items-center gap-1.5">
                 <Calendar className="w-4 h-4 text-[#5B7A56]" />
-                Mapa mensual
+                Piedras de río
               </h3>
               {partnerProfile && (
-                <div className="bg-[#FAF7F2] p-0.5 rounded-xl border border-[#EAE3D7] flex text-[10px] font-bold">
+                <div className="bg-white/90 p-0.5 rounded-xl border border-[#E6DFD3] flex text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setHeatmapMode('stones')}
+                    className={`px-2 py-1 rounded-lg ${
+                      heatmapMode === 'stones'
+                        ? 'bg-[#1F201D] text-white'
+                        : 'text-[#7B756C]'
+                    }`}
+                  >
+                    Juntos
+                  </button>
                   <button
                     type="button"
                     onClick={() => setHeatmapMode('me')}
@@ -1326,22 +1718,11 @@ export default function WeeklyView({
                   >
                     {partnerProfile.firstName}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setHeatmapMode('both')}
-                    className={`px-2 py-1 rounded-lg ${
-                      heatmapMode === 'both'
-                        ? 'bg-[#1F201D] text-white'
-                        : 'text-[#7B756C]'
-                    }`}
-                  >
-                    Ambos
-                  </button>
                 </div>
               )}
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5 mb-1.5 text-center">
+            <div className="relative z-10 grid grid-cols-7 gap-1.5 mb-1.5 text-center">
               {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => (
                 <span key={d} className="text-[10px] font-bold text-[#9A948A]">
                   {d}
@@ -1349,17 +1730,15 @@ export default function WeeklyView({
               ))}
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5">
+            <div className="relative z-10 grid grid-cols-7 gap-1.5">
               {heatmapCells.map((cell) => {
                 const hasNote = Boolean(cell.myNote || cell.partnerNote);
                 const hasPeriod =
                   heatmapMode === 'partner' ? cell.partnerPeriod : cell.myPeriod;
-                const cellLook = getHeatmapCellStyle(
-                  cell.score,
-                  cell.isRestDay,
-                  cell.isPausedDay,
+                const cellLook = getRiverStoneCellLook(
+                  cell,
                   heatmapMode,
-                  cell.isFuture,
+                  Boolean(partnerProfile),
                   myChartColor,
                   partnerChartColor
                 );
@@ -1370,14 +1749,8 @@ export default function WeeklyView({
                     disabled={cell.isFuture}
                     onClick={() => setSelectedCell(cell)}
                     style={cellLook.style}
-                    className={`relative aspect-square rounded-xl flex items-center justify-center text-[10px] font-bold transition-transform active:scale-95 ${cellLook.className} ${
+                    className={`relative aspect-square rounded-2xl flex items-center justify-center text-[11px] font-extrabold transition-transform active:scale-95 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] ${cellLook.className} ${
                       cell.isToday ? 'ring-2 ring-[#1F201D] ring-offset-1' : ''
-                    } ${
-                      cell.isFuture
-                        ? 'text-[#CFC8BC]'
-                        : cell.score >= 7 && !cell.isRestDay && !cell.isPausedDay
-                        ? 'text-white'
-                        : 'text-[#524E47]'
                     }`}
                   >
                     {cell.dayNum}
@@ -1393,7 +1766,7 @@ export default function WeeklyView({
             </div>
 
             {selectedCell && !selectedCell.isFuture && (
-              <div className="mt-3 bg-[#FAF7F2] border border-[#EAE3D7] rounded-2xl p-3 space-y-1.5 text-xs">
+              <div className="relative z-10 mt-3 bg-white/95 border border-[#EAE3D7] rounded-2xl p-3 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-[#1F201D] capitalize">
                     {formatShortDate(selectedCell.key)}{' '}
@@ -1403,7 +1776,7 @@ export default function WeeklyView({
                     Tú:{' '}
                     <strong>
                       {selectedCell.myPause
-                        ? `Pausa (${selectedCell.myPause.reason}) ⏸️`
+                        ? `Refugio (${selectedCell.myPause.reason}) ⏸️`
                         : selectedCell.myRest
                         ? 'Libre 🏖️'
                         : `${selectedCell.myScore.toFixed(1)}`}
@@ -1414,7 +1787,7 @@ export default function WeeklyView({
                         · {partnerProfile.firstName}:{' '}
                         <strong>
                           {selectedCell.partnerPause
-                            ? `Pausa (${selectedCell.partnerPause.reason}) ⏸️`
+                            ? `Refugio (${selectedCell.partnerPause.reason}) ⏸️`
                             : selectedCell.partnerRest
                             ? 'Libre 🏖️'
                             : `${selectedCell.partnerScore.toFixed(1)}`}
@@ -1436,18 +1809,26 @@ export default function WeeklyView({
               </div>
             )}
 
-            <div className="flex items-center justify-between mt-3 text-[10px] font-semibold text-[#8C877E]">
-              <span>Azul = pausa · Rosa = regla · Abajo = nota</span>
-              <div className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded bg-[#F3EFE8]" />
-                {activeLegendShades.slice(1).map((hex, i) => (
-                  <span
-                    key={i}
-                    className="w-2.5 h-2.5 rounded"
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
+            {/* Leyenda de Piedras de Río */}
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-[#EAE3D7] text-[10px] font-semibold text-[#6F6A61]">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-3 h-3 rounded-md bg-[#DCE5D8] border border-[#B5CCB0]" />
+                Ambos
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span
+                  className="w-3 h-3 rounded-md border border-[#D5C9CF]"
+                  style={{
+                    background:
+                      'linear-gradient(135deg, #DCE5D8 50%, #EDD5E2 50%)',
+                  }}
+                />
+                Uno de los dos
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-3 h-3 rounded-md bg-[#DCE4EC] border border-[#B8CCE0]" />
+                Libre / Pausa
+              </span>
             </div>
           </div>
 

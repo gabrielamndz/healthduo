@@ -41,6 +41,8 @@ import {
   PauseCircle,
   Info,
   X,
+  ChevronRight,
+  Stamp,
 } from 'lucide-react';
 import { auth, db } from './firebase';
 import {
@@ -58,6 +60,8 @@ import {
 import {
   CORE_HABITS,
   MEAL_SLOTS,
+  REST_DAY_STAMPS,
+  REWARD_VOUCHER_PRESETS,
   DEFAULT_GOALS,
   getPlayerColor,
   getEatProgress,
@@ -79,7 +83,7 @@ import AuthScreen from './components/AuthScreen';
 import MoodSelector from './components/MoodSelector';
 import WellnessRing from './components/WellnessRing';
 import WeeklyView from './components/WeeklyView';
-import FeedView from './components/FeedView';
+import FeedView, { ScratchCardOverlay } from './components/FeedView';
 import ProfileView from './components/ProfileView';
 import {
   EatModal,
@@ -107,6 +111,261 @@ const HABIT_ICONS = {
 
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * TWENTY_FOUR_HOURS_MS;
+
+function SwipeableBinaryCard({
+  done,
+  bg,
+  onSwipeComplete,
+  onTap,
+  children,
+}) {
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startXRef = useRef(0);
+  const movedRef = useRef(false);
+
+  const canSwipe = !done && Boolean(onSwipeComplete);
+
+  const handlePointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    startXRef.current = e.clientX;
+    movedRef.current = false;
+    if (canSwipe) {
+      setDragging(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragging || !canSwipe) return;
+    const dx = e.clientX - startXRef.current;
+    if (Math.abs(dx) > 7) movedRef.current = true;
+    const clamped = Math.max(0, Math.min(96, dx));
+    setDragX(clamped);
+  };
+
+  const handlePointerUp = () => {
+    if (dragging) {
+      setDragging(false);
+      if (dragX >= 56 && canSwipe) {
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          try {
+            navigator.vibrate(18);
+          } catch {
+            // Ignore
+          }
+        }
+        setDragX(0);
+        onSwipeComplete();
+        return;
+      }
+      setDragX(0);
+    }
+    if (!movedRef.current && onTap) {
+      onTap();
+    }
+  };
+
+  const handlePointerCancel = () => {
+    setDragging(false);
+    setDragX(0);
+  };
+
+  return (
+    <div className="relative rounded-[26px] overflow-hidden select-none touch-pan-y">
+      {/* Pista salvia (#DCE5D8) descubierta al deslizar hacia la derecha */}
+      {canSwipe && (
+        <div
+          className="absolute inset-0 bg-[#DCE5D8] flex items-center pl-4 gap-1.5 text-[#2F5329] font-extrabold text-xs"
+          style={{ opacity: dragX > 4 ? Math.min(1, dragX / 48) : 0 }}
+        >
+          <span className="w-7 h-7 rounded-full bg-[#1F201D] text-white flex items-center justify-center">
+            <Check className="w-4 h-4" />
+          </span>
+          <span>¡Hecho!</span>
+        </div>
+      )}
+
+      <div
+        role="button"
+        tabIndex={0}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        style={{
+          backgroundColor: bg,
+          transform: `translateX(${dragX}px)`,
+          transition: dragging
+            ? 'none'
+            : 'transform 440ms cubic-bezier(0.34, 1.56, 0.64, 1)',
+        }}
+        className="relative text-left rounded-[26px] p-4 flex flex-col justify-between min-h-[164px] cursor-pointer active:scale-[0.99]"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function SyncGoodnightHoldCard({
+  partnerName,
+  partnerTime,
+  onConfirmSyncGoodnight,
+}) {
+  const [progress, setProgress] = useState(0); // 0..1
+  const [holding, setHolding] = useState(false);
+  const rafRef = useRef(null);
+  const startTsRef = useRef(0);
+  const halfwayVibratedRef = useRef(false);
+  const completedRef = useRef(false);
+
+  const HOLD_DURATION_MS = 2000;
+
+  const stopHold = () => {
+    setHolding(false);
+    cancelAnimationFrame(rafRef.current);
+    if (!completedRef.current) {
+      setProgress(0);
+    }
+  };
+
+  const startHold = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    completedRef.current = false;
+    halfwayVibratedRef.current = false;
+    setHolding(true);
+    startTsRef.current = performance.now();
+
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      try {
+        navigator.vibrate(14);
+      } catch {
+        // Ignore
+      }
+    }
+
+    const tick = (now) => {
+      const elapsed = now - startTsRef.current;
+      const pct = Math.min(1, elapsed / HOLD_DURATION_MS);
+      setProgress(pct);
+
+      if (pct >= 0.5 && !halfwayVibratedRef.current) {
+        halfwayVibratedRef.current = true;
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          try {
+            navigator.vibrate(12);
+          } catch {
+            // Ignore
+          }
+        }
+      }
+
+      if (pct >= 1 && !completedRef.current) {
+        completedRef.current = true;
+        setHolding(false);
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          try {
+            navigator.vibrate([25, 45, 35]);
+          } catch {
+            // Ignore
+          }
+        }
+        onConfirmSyncGoodnight();
+        return;
+      }
+
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  useEffect(() => {
+    return () => cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  const ringSize = 84;
+  const stroke = 6;
+  const r = (ringSize - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+
+  return (
+    <div className="bg-[#F6E6A8]/95 border border-[#E2CA6E] rounded-[28px] p-4 shadow-[0_8px_24px_rgba(142,115,36,0.12)] flex items-center justify-between gap-3">
+      <div className="min-w-0 flex-1">
+        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/80 text-[#6E5611]">
+          🌙 Sincronía nocturna · +0,5 pts
+        </span>
+        <p className="text-sm font-extrabold text-[#1F201D] leading-snug mt-1.5">
+          {partnerName} se fue a dormir en hora ({partnerTime})
+        </p>
+        <p className="text-[11px] text-[#5B460B] mt-0.5 leading-snug">
+          Mantén pulsado el círculo <strong>2 segundos</strong> para confirmar tus buenas noches y sumar +0,5 ambos.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onPointerDown={startHold}
+        onPointerUp={stopHold}
+        onPointerLeave={stopHold}
+        onPointerCancel={stopHold}
+        aria-label="Mantén pulsado 2 segundos para buenas noches sincronizadas"
+        className="relative w-[84px] h-[84px] rounded-full flex items-center justify-center shrink-0 select-none touch-none active:scale-95 transition-transform"
+      >
+        <svg width={ringSize} height={ringSize} className="-rotate-90">
+          <circle
+            cx={ringSize / 2}
+            cy={ringSize / 2}
+            r={r}
+            fill="rgba(255,255,255,0.85)"
+            stroke="#DFC76C"
+            strokeWidth={stroke}
+          />
+          {progress > 0 && (
+            <circle
+              cx={ringSize / 2}
+              cy={ringSize / 2}
+              r={r}
+              fill="none"
+              stroke="#1F201D"
+              strokeWidth={stroke}
+              strokeLinecap="round"
+              strokeDasharray={circ}
+              strokeDashoffset={circ * (1 - progress)}
+            />
+          )}
+        </svg>
+
+        {/* Relleno progresivo en carbón (#1F201D) */}
+        <span
+          className="absolute rounded-full bg-[#1F201D] pointer-events-none transition-transform duration-75"
+          style={{
+            width: 68,
+            height: 68,
+            transform: `scale(${progress})`,
+            opacity: progress > 0 ? 0.96 : 0,
+          }}
+        />
+
+        <span
+          className={`relative z-10 flex flex-col items-center justify-center text-center pointer-events-none transition-colors ${
+            progress > 0.45 ? 'text-white' : 'text-[#1F201D]'
+          }`}
+        >
+          <Moon className="w-5 h-5 mb-0.5" />
+          <span className="text-[9px] font-extrabold uppercase tracking-tight">
+            {holding ? `${Math.ceil((1 - progress) * 2)}s` : 'Mantén 2s'}
+          </span>
+        </span>
+      </button>
+    </div>
+  );
+}
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -140,6 +399,8 @@ export default function App() {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [dismissedReminderDate, setDismissedReminderDate] = useState('');
   const [dismissedMondayGoalsWeek, setDismissedMondayGoalsWeek] = useState('');
+  const [dismissedSleepSyncBannerKey, setDismissedSleepSyncBannerKey] =
+    useState('');
 
   const [lastSeenFeedAt, setLastSeenFeedAt] = useState(() => {
     return Number(localStorage.getItem('hd_last_seen_feed') || 0);
@@ -169,6 +430,10 @@ export default function App() {
   const yesterdayKey = useMemo(() => getYesterdayKey(todayKey), [todayKey]);
   const activeDayKey = editingYesterday ? yesterdayKey : todayKey;
   const activeDayLabel = editingYesterday ? 'ayer' : 'hoy';
+  const prevNightKey = useMemo(
+    () => getYesterdayKey(activeDayKey),
+    [activeDayKey]
+  );
   const currentWeekKeys = useMemo(() => getWeekKeysForDate(todayKey), [todayKey]);
   const currentWeekId = currentWeekKeys[0];
 
@@ -560,6 +825,8 @@ export default function App() {
         const title =
           type === 'cheer'
             ? 'HealthDuo 💌'
+            : type === 'care'
+            ? 'HealthDuo 🤍'
             : type === 'fine'
             ? 'HealthDuo 🚩'
             : type === 'repair'
@@ -837,6 +1104,63 @@ export default function App() {
     }
   );
 
+  // Check-in Nocturno por Pulsación Sincronizada: pareja ya hizo check-in en hora y yo aún no
+  const showSyncGoodnightCard = useMemo(() => {
+    if (!partnerProfile || activeLog.sleep?.checkedInAt) return false;
+    const pTime = partnerActiveLog.sleep?.checkedInAt;
+    if (!pTime) return false;
+    return isTimeBeforeOrEqualTarget(
+      pTime,
+      partnerGoals.sleepBedtime || '23:30'
+    );
+  }, [
+    partnerProfile,
+    activeLog.sleep?.checkedInAt,
+    partnerActiveLog.sleep?.checkedInAt,
+    partnerGoals.sleepBedtime,
+  ]);
+
+  // Banner Matinal de Sincronía de Sueño: ambos registraron sueño óptimo la noche anterior
+  const morningSleepSyncInfo = useMemo(() => {
+    if (!partnerProfile || !prevNightKey) return null;
+    const myPrevLog = myLogs[prevNightKey];
+    const partnerPrevLog = partnerLogs[prevNightKey];
+    if (!myPrevLog || !partnerPrevLog) return null;
+
+    const mySleepOk = isHabitDone('sleep', myPrevLog, myGoals, 0);
+    const partnerSleepOk = isHabitDone(
+      'sleep',
+      partnerPrevLog,
+      partnerGoals,
+      0
+    );
+    if (!mySleepOk || !partnerSleepOk) return null;
+
+    const myH = Number(myPrevLog.sleep?.hours) || 0;
+    const pH = Number(partnerPrevLog.sleep?.hours) || 0;
+    let avgHoursLabel = '';
+    if (myH > 0 && pH > 0) {
+      avgHoursLabel = formatSleepDuration((myH + pH) / 2);
+    } else if (myH > 0) {
+      avgHoursLabel = formatSleepDuration(myH);
+    } else if (pH > 0) {
+      avgHoursLabel = formatSleepDuration(pH);
+    }
+
+    return {
+      key: `${activeDayKey}_${prevNightKey}`,
+      avgHoursLabel,
+    };
+  }, [
+    partnerProfile,
+    prevNightKey,
+    activeDayKey,
+    myLogs,
+    partnerLogs,
+    myGoals,
+    partnerGoals,
+  ]);
+
   const restWeekStatus = useMemo(
     () => hasUsedRestDayThisWeek(myLogs, activeDayKey),
     [myLogs, activeDayKey]
@@ -876,7 +1200,6 @@ export default function App() {
     );
   }, [flashChallenges, user, nowTick]);
 
-  // Reparaciones positivas pendientes asignadas a mí para activeDayKey
   const activeIncomingRepairs = useMemo(() => {
     if (!user) return [];
     return repairs.filter(
@@ -887,7 +1210,6 @@ export default function App() {
     );
   }, [repairs, user, activeDayKey]);
 
-  // Recordatorio suave a las 21:30 únicamente si quedan hábitos sin registrar hoy
   const pendingTodayHabits = useMemo(() => {
     if (!user) return [];
     if (myTodayPause || myLogs[todayKey]?.restDay) return [];
@@ -917,7 +1239,6 @@ export default function App() {
       dismissedReminderDate !== todayKey
   );
 
-  // Enviar notificación push/local suave una única vez al pasar las 21:30 si quedan hábitos sin registrar
   useEffect(() => {
     if (!showSoft2130Reminder || !user) return;
     const storageKey = `hd_soft_2130_notified_${user.uid}_${todayKey}`;
@@ -943,7 +1264,7 @@ export default function App() {
           body: bodyText,
         });
       } catch {
-        // Ignorar si el navegador móvil bloquea constructor directo
+        // Ignore
       }
     }
   }, [
@@ -955,14 +1276,7 @@ export default function App() {
   ]);
 
   const isMondayToday = Boolean(currentWeekId && todayKey === currentWeekId);
-  const isGoalsLockedThisWeek = Boolean(
-    user &&
-      myProfile &&
-      currentWeekId &&
-      (myProfile.goalsLockedWeekId === currentWeekId || todayKey > currentWeekId)
-  );
 
-  // Si pasa el lunes sin haberlos bloqueado manualmente, se bloquean automáticamente con los de la semana anterior
   useEffect(() => {
     if (!user || !myProfile || !currentWeekId) return;
     if (todayKey > currentWeekId && myProfile.goalsLockedWeekId !== currentWeekId) {
@@ -973,7 +1287,6 @@ export default function App() {
     }
   }, [user, myProfile, currentWeekId, todayKey]);
 
-  // Recordatorio el lunes si aún no se han fijado/bloqueado los objetivos de la semana
   const showMondayGoalsReminder = Boolean(
     user &&
       myProfile &&
@@ -1006,7 +1319,7 @@ export default function App() {
       try {
         new Notification(titleText, { body: bodyText });
       } catch {
-        // Ignorar si el navegador bloquea constructor directo
+        // Ignore
       }
     }
   }, [showMondayGoalsReminder, user, currentWeekId, myProfile?.pushSubscription]);
@@ -1161,9 +1474,15 @@ export default function App() {
     );
     showToast(
       enabled
-        ? 'Modo recuperación activado (-25% pasos y movimiento suave) 🌿'
+        ? 'Refugio suave activado (-25% pasos y movimiento suave) 🛡️'
         : 'Modo normal restaurado'
     );
+  };
+
+  const handleSendCareGesture = async (gesture) => {
+    if (!couple?.id || !user || !gesture) return;
+    await pushNotification(gesture.message, 'care');
+    showToast(`Gesto de cuidado enviado (${gesture.emoji}) 🤍`);
   };
 
   const handleSelectMood = async (moodId) => {
@@ -1226,14 +1545,28 @@ export default function App() {
       targetUid: partnerUid,
       createdDateKey: todayKey,
       expiresAt,
+      scratchedAt: null,
       completed: false,
       createdAt: serverTimestamp(),
     });
     await pushNotification(
-      `te ha lanzado un reto flash 24h (+1 pt): "${title}" ⚡`,
+      'te ha enviado un reto sorpresa para rascar (+1 pt) 🎟️⚡',
       'flash'
     );
-    showToast('¡Reto flash lanzado! ⚡');
+    showToast('¡Reto sorpresa enviado! ⚡');
+  };
+
+  const handleScratchFlashChallenge = async (challenge) => {
+    if (!couple?.id || !user || challenge.scratchedAt) return;
+    const now = Date.now();
+    await updateDoc(
+      doc(db, 'couples', couple.id, 'flashChallenges', challenge.id),
+      {
+        scratchedAt: now,
+        expiresAt: now + TWENTY_FOUR_HOURS_MS,
+      }
+    ).catch(() => {});
+    showToast('¡Reto descubierto! Tienes 24h para cumplirlo ⚡');
   };
 
   const handleCompleteFlashChallenge = async (challenge) => {
@@ -1267,6 +1600,7 @@ export default function App() {
       {
         date: activeDayKey,
         restDay: !currentlyRest,
+        ...(!currentlyRest ? {} : { restStamp: '' }),
         updatedAt: serverTimestamp(),
       },
       { merge: true }
@@ -1274,14 +1608,37 @@ export default function App() {
 
     if (!currentlyRest) {
       await pushNotification(
-        `ha activado su comodín de día libre (${activeDayLabel}) 🏖️`,
+        `ha activado su Pasaporte de Día Libre (${activeDayLabel}) 🏖️`,
         'rest',
         { habitKey: 'rest' }
       );
-      showToast('Comodín activado: media a salvo 🏖️');
+      showToast('Pasaporte de Día Libre activado 🏖️');
     } else {
       await removeHabitNotification('rest');
-      showToast('Comodín desactivado');
+      showToast('Día libre desactivado');
+    }
+  };
+
+  const handleSelectRestStamp = async (stamp) => {
+    if (!user || !activeLog.restDay) return;
+    const nextStamp = activeLog.restStamp === stamp.label ? '' : stamp.label;
+    await setDoc(
+      doc(db, 'users', user.uid, 'dailyLogs', activeDayKey),
+      {
+        date: activeDayKey,
+        restStamp: nextStamp,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    if (nextStamp) {
+      await removeHabitNotification('rest');
+      await pushNotification(
+        `selló su Día Libre como «${stamp.emoji} ${stamp.label}» (${activeDayLabel})`,
+        'rest',
+        { habitKey: 'rest' }
+      );
+      showToast(`Sello «${stamp.emoji} ${stamp.label}» estampado`);
     }
   };
 
@@ -1302,10 +1659,10 @@ export default function App() {
       pausePeriods: updated,
     });
     await pushNotification(
-      `ha activado modo pausa (${emoji} ${reason}, del ${formatShortDate(startDate)} al ${formatShortDate(endDate)}) ⏸️`,
+      `ha activado Refugio (${emoji} ${reason}, del ${formatShortDate(startDate)} al ${formatShortDate(endDate)}) 🛡️`,
       'rest'
     );
-    showToast(`Modo pausa activado (${emoji} ${reason}) ⏸️`);
+    showToast(`Refugio activado (${emoji} ${reason}) 🛡️`);
   };
 
   const handleEndPause = async (pauseId) => {
@@ -1383,7 +1740,12 @@ export default function App() {
     }
   };
 
-  const handleSaveToJarAndNewBet = async ({ savePrize, nextBet }) => {
+  const handleSaveToJarAndNewBet = async ({
+    savePrize,
+    nextBet,
+    unlockVoucher,
+    voucherTitle,
+  }) => {
     if (!couple?.id || !user) return;
     const currentJar = Array.isArray(couple.betJar) ? [...couple.betJar] : [];
     if (savePrize && wrappedData?.bet && wrappedData?.winnerUid) {
@@ -1402,7 +1764,31 @@ export default function App() {
       }
     }
 
-    const updatePayload = { betJar: currentJar };
+    const currentVouchers = Array.isArray(couple.rewardVouchers)
+      ? [...couple.rewardVouchers]
+      : [];
+    if (unlockVoucher && wrappedData) {
+      const alreadyExists = currentVouchers.some(
+        (v) => v.weekId === wrappedData.weekId
+      );
+      if (!alreadyExists) {
+        currentVouchers.unshift({
+          id: `voucher_${Date.now()}`,
+          weekId: wrappedData.weekId,
+          weekLabel: wrappedData.rangeLabel,
+          title: voucherTitle || REWARD_VOUCHER_PRESETS[0],
+          myAvg: wrappedData.myAvg,
+          partnerAvg: wrappedData.partnerAvg,
+          redeemed: false,
+          createdAtMs: Date.now(),
+        });
+      }
+    }
+
+    const updatePayload = {
+      betJar: currentJar,
+      rewardVouchers: currentVouchers,
+    };
     if (!isWeeklyBetLocked) {
       updatePayload.weeklyBet = nextBet;
       updatePayload.weeklyBetWeekId = currentWeekId;
@@ -1411,17 +1797,64 @@ export default function App() {
     }
 
     await updateDoc(doc(db, 'couples', couple.id), updatePayload);
-    if (!isWeeklyBetLocked && nextBet) {
+    if (unlockVoucher) {
+      await pushNotification(
+        `¡habéis desbloqueado un Vale de Recompensa Semanal (> 8,5): "${voucherTitle}" 🎟️✨!`,
+        'cheer'
+      );
+    } else if (!isWeeklyBetLocked && nextBet) {
       await pushNotification(
         `ha propuesto el reto de la nueva semana: "${nextBet}" 🏆`,
         'cheer'
       );
     }
     showToast(
-      isWeeklyBetLocked
+      unlockVoucher
+        ? '¡Vale de Recompensa desbloqueado! 🎟️'
+        : isWeeklyBetLocked
         ? 'Guardado en RETOS por cumplir ✓'
         : '¡Nueva semana iniciada! 🚀'
     );
+  };
+
+  const handleToggleVoucherRedeemed = async (voucherId) => {
+    if (!couple?.id || !user) return;
+    const currentVouchers = Array.isArray(couple.rewardVouchers)
+      ? [...couple.rewardVouchers]
+      : [];
+    const target = currentVouchers.find((v) => v.id === voucherId);
+    if (!target) return;
+
+    const nextRedeemed = !target.redeemed;
+    const updated = currentVouchers.map((v) =>
+      v.id === voucherId ? { ...v, redeemed: nextRedeemed } : v
+    );
+    await updateDoc(doc(db, 'couples', couple.id), {
+      rewardVouchers: updated,
+    });
+    if (nextRedeemed) {
+      await pushNotification(
+        `ha canjeado el vale «${target.title}» 🎟️💚`,
+        'cheer'
+      );
+      showToast('¡Vale marcado como canjeado! 🎟️');
+    } else {
+      showToast('Vale reactivado');
+    }
+  };
+
+  const handleUpdateVoucherTitle = async (voucherId, newTitle) => {
+    if (!couple?.id || !user) return;
+    const currentVouchers = Array.isArray(couple.rewardVouchers)
+      ? [...couple.rewardVouchers]
+      : [];
+    const updated = currentVouchers.map((v) =>
+      v.id === voucherId ? { ...v, title: newTitle } : v
+    );
+    await updateDoc(doc(db, 'couples', couple.id), {
+      rewardVouchers: updated,
+    });
+    showToast('Vale actualizado ✓');
   };
 
   const handleToggleChallengeDone = async (itemId) => {
@@ -1588,7 +2021,7 @@ export default function App() {
     setActiveModal('repair');
   };
 
-  const handleConfirmRepair = async (notif, habitTitle, when) => {
+  const handleConfirmRepair = async (notif, habitTitle, when = 'today') => {
     if (!couple?.id || !user || !myProfile) return;
     const byName = myProfile.firstName || 'Tu pareja';
     const currentTodayKey = getTodayKey();
@@ -1675,6 +2108,7 @@ export default function App() {
         weeklyBetWeekId: currentWeekId,
         weeklyBetAcceptedBy: [],
         betJar: [],
+        rewardVouchers: [],
         createdAt: serverTimestamp(),
       });
 
@@ -1733,7 +2167,7 @@ export default function App() {
       goalsLockedWeekId: currentWeekId,
       goalsAutoLockedWeekId: '',
     });
-    showToast('Objetivos bloqueados para esta semana 🔒');
+    showToast('Candado cerrado · Objetivos fijados esta semana 🔒');
   };
 
   const handleSaveChartColor = async (colorId) => {
@@ -1794,9 +2228,10 @@ export default function App() {
     showToast(`Hábito "${habit.title}" añadido`);
   };
 
-  const handleToggleCustomHabit = async (habit) => {
+  const handleToggleCustomHabit = async (habit, forceDone = null) => {
     const current = Boolean(activeLog.custom?.[habit.id]);
-    const nextDone = !current;
+    const nextDone = typeof forceDone === 'boolean' ? forceDone : !current;
+    if (nextDone === current) return;
     const nextCustom = { ...(activeLog.custom || {}), [habit.id]: nextDone };
     const hKey = `custom_${habit.id}`;
 
@@ -1815,6 +2250,32 @@ export default function App() {
       });
       await removeHabitNotification(hKey, habit.title);
       showToast(`"${habit.title}" desmarcado`);
+    }
+  };
+
+  const handleSwipeCompleteBinary = async (habitId) => {
+    if (habitId === 'sport') {
+      const isRec = Boolean(activeLog.recoveryMode);
+      const sportType = isRec ? 'Paseo suave' : 'Deporte';
+      const sportMins = isRec ? 20 : 45;
+      await updateDayField(
+        'sport',
+        { done: true, type: sportType, minutes: sportMins },
+        `ha hecho deporte: ${sportType} (${sportMins} min) 💪`,
+        null,
+        'habit'
+      );
+      return;
+    }
+    if (habitId === 'screen') {
+      const limitH = myGoals?.screenLimitHours ?? 4;
+      await updateDayField(
+        'screen',
+        { done: true, hours: activeLog.screen?.hours ?? null },
+        `ha respetado su límite de pantalla (≤ ${limitH}h) 📵`,
+        null,
+        'habit'
+      );
     }
   };
 
@@ -1862,7 +2323,7 @@ export default function App() {
     if (id === 'sport') {
       if (activeLog.sport?.done)
         return `${activeLog.sport.type} · ${activeLog.sport.minutes}m ✓`;
-      return activeLog.recoveryMode ? 'Paseo / estiramiento 🌿' : 'Sin registrar';
+      return activeLog.recoveryMode ? 'Paseo / estiramiento 🌿' : 'Desliza → o toca';
     }
     if (id === 'steps') {
       const prog = getStepsProgress(activeLog, myGoals, myActiveFineSteps);
@@ -1877,7 +2338,7 @@ export default function App() {
     if (id === 'screen') {
       if (activeLog.screen?.done) return `≤ ${myGoals.screenLimitHours}h cumplido ✓`;
       if (activeLog.screen?.hours) return `${activeLog.screen.hours}h`;
-      return `Máx. ${myGoals.screenLimitHours}h/día`;
+      return `Máx. ${myGoals.screenLimitHours}h · desliza →`;
     }
     if (id === 'sleep') {
       const prog = getSleepProgress(activeLog, myGoals);
@@ -1965,6 +2426,41 @@ export default function App() {
 
         {tab === 'today' && (
           <main className="space-y-3.5 pb-28">
+            {/* Banner Matinal de Sincronía de Sueño (cielo #DCE4EC) */}
+            {morningSleepSyncInfo &&
+              dismissedSleepSyncBannerKey !== morningSleepSyncInfo.key && (
+                <div className="bg-[#DCE4EC]/85 border border-[#B8CCE0] rounded-3xl px-4 py-3 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-lg leading-none shrink-0">☁️🌙</span>
+                    <p className="text-xs text-[#233E59] leading-snug">
+                      <strong>Sincronía de sueño anoche:</strong>{' '}
+                      {morningSleepSyncInfo.avgHoursLabel ? (
+                        <>
+                          media de{' '}
+                          <strong>{morningSleepSyncInfo.avgHoursLabel}</strong>{' '}
+                          dormidas en equipo con {partnerProfile.firstName}.
+                        </>
+                      ) : (
+                        <>
+                          ambos cumplisteis vuestro descanso óptimo con{' '}
+                          {partnerProfile.firstName}.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDismissedSleepSyncBannerKey(morningSleepSyncInfo.key)
+                    }
+                    className="w-7 h-7 rounded-full bg-white/75 flex items-center justify-center text-[#233E59] shrink-0"
+                    aria-label="Cerrar banner de sueño"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
             {/* Recordatorio de lunes para revisar y bloquear objetivos semanales */}
             {showMondayGoalsReminder && !editingYesterday && (
               <div className="bg-[#FAF0C8]/95 border border-[#E2CA6E] rounded-3xl p-4 space-y-2.5 shadow-[0_4px_16px_rgba(142,115,36,0.08)]">
@@ -2032,13 +2528,13 @@ export default function App() {
               </div>
             )}
 
-            {/* Banner de Modo Pausa activo */}
+            {/* Banner de Refugio / Modo Pausa activo */}
             {myActivePause && (
               <div className="bg-[#DCE4EC]/85 border border-[#B8CCE0] rounded-3xl p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#3B5672] flex items-center gap-1.5">
                     <PauseCircle className="w-3.5 h-3.5" />
-                    Modo pausa activo · {myActivePause.emoji}{' '}
+                    Refugio activo · {myActivePause.emoji}{' '}
                     {myActivePause.reason}
                   </p>
                   <p className="text-xs text-[#1F201D] mt-0.5">
@@ -2059,7 +2555,69 @@ export default function App() {
               </div>
             )}
 
-            {/* Tarjetas destacadas de Juicio pendiente (pecados sin resolver < 24h) */}
+            {/* Pasaporte de Día Libre con sellos rápidos */}
+            {activeLog.restDay && (
+              <div className="bg-gradient-to-r from-[#DCE4EC]/90 via-[#FAF7F2] to-[#F6E6A8]/90 border border-[#C3D3E2] rounded-[28px] p-4 space-y-2.5 shadow-[0_4px_18px_rgba(31,32,29,0.04)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-2xl bg-white/85 flex items-center justify-center text-[#3B5672]">
+                      <Stamp className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-extrabold text-[#1F201D]">
+                        Pasaporte de Día Libre 🏖️
+                      </p>
+                      <p className="text-[10px] font-semibold text-[#524E47]">
+                        Elige un sello rápido para estampar tu día
+                      </p>
+                    </div>
+                  </div>
+                  {activeLog.restStamp && (
+                    <span className="font-mono text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-[#1F201D] text-[#F6E6A8] -rotate-2">
+                      {activeLog.restStamp.toUpperCase()}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {REST_DAY_STAMPS.map((s) => {
+                    const active = activeLog.restStamp === s.label;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => handleSelectRestStamp(s)}
+                        className={`py-2 px-2 rounded-2xl text-[11px] font-extrabold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                          active
+                            ? 'bg-[#1F201D] text-white border-[#1F201D]'
+                            : 'bg-white/85 text-[#1F201D] border-[#D8D1C5]'
+                        }`}
+                      >
+                        <span>{s.emoji}</span>
+                        <span className="truncate">{s.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Check-in Nocturno por Pulsación Sincronizada (2 segundos) */}
+            {showSyncGoodnightCard && (
+              <SyncGoodnightHoldCard
+                partnerName={partnerProfile.firstName}
+                partnerTime={partnerActiveLog.sleep.checkedInAt}
+                onConfirmSyncGoodnight={() => {
+                  const nowHHMM = new Date().toLocaleTimeString('es-ES', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+                  handleGoodnightCheckIn(nowHHMM);
+                }}
+              />
+            )}
+
+            {/* Tarjetas destacadas de Juicio pendiente tipo Ticket Editorial */}
             {pendingSlips.map((slipNotif) => {
               const slipTimeStr =
                 slipNotif.slipTime ||
@@ -2075,25 +2633,23 @@ export default function App() {
               return (
                 <div
                   key={slipNotif.id}
-                  className="bg-[#FCE8E6]/90 border-2 border-[#E9A8A1] rounded-[28px] p-4 shadow-[0_6px_24px_rgba(158,42,43,0.08)] space-y-3"
+                  className="bg-[#FAF7F2] border-2 border-dashed border-[#D8C7BC] rounded-[28px] p-4 shadow-[0_6px_24px_rgba(31,32,29,0.05)] space-y-3"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#9E2A2B] flex items-center gap-1.5">
-                      ⚖️ Juicio pendiente
+                  <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#E2D6CE] pb-2">
+                    <span className="font-mono text-[11px] font-extrabold uppercase tracking-wider text-[#8A4422]">
+                      ⚖️ TICKET DE JUICIO · {slipNotif.senderName}
                     </span>
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-white/85 text-[#7B4A46] inline-flex items-center gap-1">
+                    <span className="font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F2DDD0]/70 text-[#6E361B] inline-flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       {isFromYesterday ? `ayer · ${slipTimeStr}` : slipTimeStr} ·{' '}
                       {formatHoursRemaining(slipNotif.expiresAt)}
                     </span>
                   </div>
 
-                  <p className="text-sm text-[#1F201D] leading-snug">
-                    <strong className="font-extrabold">
-                      {slipNotif.senderName}
-                    </strong>{' '}
+                  <p className="font-mono text-xs font-bold text-[#1F201D] leading-snug">
+                    🍪{' '}
                     {slipNotif.slipText
-                      ? `confesó: "${slipNotif.slipText}" 🍪`
+                      ? `"${slipNotif.slipText}"`
                       : slipNotif.message}
                   </p>
 
@@ -2101,9 +2657,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleResolveSlip(slipNotif, 'forgive')}
-                      className="py-2 px-2 rounded-2xl bg-white border border-[#DCE5D8] text-[#3D6A37] text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
+                      className="py-2 px-2 rounded-2xl bg-[#DCE4EC]/85 border border-[#B8CCE0] text-[#1F201D] text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#3B5672] shrink-0" />
                       <span>Perdonar 😇</span>
                     </button>
 
@@ -2119,10 +2675,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleResolveSlip(slipNotif, 'fine1')}
-                      className="py-2 px-2 rounded-2xl bg-[#1F201D] text-white text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
+                      className="py-2 px-2 rounded-2xl bg-[#F2DDD0] border border-[#E2BCA6] text-[#1F201D] text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
                     >
                       <span>Nivel 1</span>
-                      <span className="text-[10px] font-bold text-[#F6E6A8]">
+                      <span className="text-[10px] font-extrabold text-[#8A4422]">
                         +1.500 🚩
                       </span>
                     </button>
@@ -2130,11 +2686,11 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleResolveSlip(slipNotif, 'fine2')}
-                      className="py-2 px-2 rounded-2xl bg-[#9E2A2B] text-white text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
+                      className="py-2 px-2 rounded-2xl bg-[#1F201D] text-white text-[11px] font-extrabold flex items-center justify-center gap-1 active:scale-95 transition-transform"
                     >
                       <AlertTriangle className="w-3 h-3 text-[#F6E6A8] shrink-0" />
                       <span>Nivel 2</span>
-                      <span className="text-[10px] font-bold text-[#FCE8E6]">
+                      <span className="text-[10px] font-bold text-[#F2DDD0]">
                         +3.000 🚩🚩
                       </span>
                     </button>
@@ -2191,18 +2747,22 @@ export default function App() {
               partnerProfile={partnerProfile}
               partnerName={partnerProfile?.firstName}
               partnerScore={partnerScoreObj.score}
+              partnerBonusPoints={partnerScoreObj.bonusPoints}
               partnerIsRestDay={partnerScoreObj.isRestDay}
               partnerPause={partnerActivePause}
+              partnerRecoveryMode={Boolean(partnerActiveLog.recoveryMode)}
               partnerMood={partnerActiveLog.mood}
               partnerPeriod={Boolean(partnerActiveLog.period)}
               weeklyBet={couple?.weeklyBet}
               isWeeklyBetLocked={isWeeklyBetLocked}
               onOpenBet={() => setTab('week')}
               onOpenPartnerRing={() => setActiveModal('partnerRing')}
+              onSendCareGesture={handleSendCareGesture}
             />
 
+            {/* Reto Flash 24h recibido con Efecto Rasca y Gana si aún no se ha descubierto */}
             {activeIncomingFlash && (
-              <div className="bg-[#F6E6A8]/85 border border-[#DFC76C] rounded-3xl p-4 flex items-center justify-between gap-3">
+              <div className="relative bg-[#F6E6A8]/85 border border-[#DFC76C] rounded-3xl p-4 flex items-center justify-between gap-3 overflow-hidden min-h-[82px]">
                 <div className="min-w-0">
                   <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#7A6017] flex items-center gap-1">
                     <Zap className="w-3.5 h-3.5" />
@@ -2220,6 +2780,15 @@ export default function App() {
                 >
                   ¡Hecho! ✓
                 </button>
+
+                {!activeIncomingFlash.scratchedAt && (
+                  <ScratchCardOverlay
+                    label="Rasca para descubrir el reto"
+                    onReveal={() =>
+                      handleScratchFlashChallenge(activeIncomingFlash)
+                    }
+                  />
+                )}
               </div>
             )}
 
@@ -2232,7 +2801,9 @@ export default function App() {
                   </strong>
                 </span>
                 <span className="text-[10px] font-bold text-[#8C877E] shrink-0 ml-2">
-                  {formatHoursRemaining(activeOutgoingFlash.expiresAt)}
+                  {activeOutgoingFlash.scratchedAt
+                    ? formatHoursRemaining(activeOutgoingFlash.expiresAt)
+                    : 'Sin rascar'}
                 </span>
               </div>
             )}
@@ -2247,10 +2818,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleSetRecoveryMode(false)}
-                      title="Pulsa para desactivar modo suave"
-                      className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#DCE5D8] text-[#3D6A37]"
+                      title="Pulsa para desactivar Refugio suave"
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#DCE4EC] text-[#2B4764]"
                     >
-                      🌿 Suave ✓
+                      🛡️ Refugio ✓
                     </button>
                   )}
 
@@ -2339,6 +2910,7 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Tarjetas Bento: Vasos Medidores (proporcionales) + Swipe iOS (binarios) */}
               <div className="grid grid-cols-2 gap-3">
                 {CORE_HABITS.map((habit) => {
                   const Icon = HABIT_ICONS[habit.id];
@@ -2361,12 +2933,184 @@ export default function App() {
                     user.uid
                   );
 
+                  const isProportional =
+                    habit.id === 'eat' ||
+                    habit.id === 'steps' ||
+                    habit.id === 'sleep';
+
+                  if (isProportional) {
+                    const stepsProg =
+                      habit.id === 'steps'
+                        ? getStepsProgress(activeLog, myGoals, myActiveFineSteps)
+                        : null;
+                    const sleepProg =
+                      habit.id === 'sleep'
+                        ? getSleepProgress(activeLog, myGoals)
+                        : null;
+
+                    const fillRatio =
+                      habit.id === 'eat'
+                        ? myEatProg.ratio
+                        : habit.id === 'steps'
+                        ? stepsProg.ratio
+                        : sleepProg.ratio;
+                    const fillPct = Math.min(100, Math.round(fillRatio * 100));
+                    const hasFineSegment =
+                      habit.id === 'steps' && myActiveFineSteps > 0;
+                    const fineCleared = Boolean(
+                      hasFineSegment && stepsProg?.isComplete
+                    );
+
+                    return (
+                      <button
+                        key={habit.id}
+                        type="button"
+                        onClick={() => setActiveModal(habit.id)}
+                        className="text-left rounded-[26px] p-4 flex flex-col justify-between min-h-[164px] active:scale-[0.98] transition-transform relative overflow-hidden bg-white/95 border border-[#EDE7DC]"
+                      >
+                        {/* Vaso Medidor: relleno pastel desde abajo según % logrado */}
+                        <div
+                          className="pointer-events-none absolute inset-x-0 bottom-0"
+                          style={{
+                            height: `${fillPct}%`,
+                            backgroundColor: habit.bg,
+                            transition:
+                              'height 600ms cubic-bezier(0.22, 1, 0.36, 1)',
+                          }}
+                        />
+
+                        {/* Tramo extra de multa en Pasos: melocotón (#F2DDD0) con banderita -> salvia (#DCE5D8) al superarlo */}
+                        {hasFineSegment && (
+                          <div
+                            className="pointer-events-none absolute inset-x-0 top-0 h-5 flex items-center justify-center text-[9px] font-extrabold transition-colors duration-500 border-b border-black/5"
+                            style={{
+                              backgroundColor: fineCleared
+                                ? '#DCE5D8'
+                                : '#F2DDD0',
+                              color: fineCleared ? '#2F5329' : '#7D472D',
+                            }}
+                          >
+                            🚩 +{myActiveFineSteps.toLocaleString('es-ES')}{' '}
+                            {fineCleared ? '✓' : 'multa'}
+                          </div>
+                        )}
+
+                        <div
+                          className={`relative z-10 flex items-center justify-between w-full ${
+                            hasFineSegment ? 'pt-2.5' : ''
+                          }`}
+                        >
+                          <div
+                            className="w-9 h-9 rounded-2xl flex items-center justify-center"
+                            style={{ backgroundColor: habit.bg }}
+                          >
+                            <Icon
+                              className="w-4 h-4"
+                              style={{ color: habit.accent }}
+                            />
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {weekProg.target < 7 && (
+                              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white/80 text-[#1F201D]">
+                                {weekProg.doneCount}/{weekProg.target}
+                              </span>
+                            )}
+                            <div
+                              className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                                done
+                                  ? 'bg-[#1F201D] text-white'
+                                  : 'bg-white/80 border border-black/5 text-[#1F201D]'
+                              }`}
+                            >
+                              {done ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="relative z-10 mt-3">
+                          <h3 className="text-sm font-extrabold text-[#1F201D] leading-tight">
+                            {habit.title}
+                          </h3>
+                          <p className="text-[11px] font-medium text-[#524E47] mt-0.5">
+                            {getCoreStatusText(habit.id)}
+                          </p>
+
+                          {habit.id === 'eat' && (
+                            <div className="flex items-center gap-1 mt-1.5">
+                              {MEAL_SLOTS.map((m) => (
+                                <span
+                                  key={m.id}
+                                  title={
+                                    m.optional
+                                      ? `${m.label} (opcional)`
+                                      : m.label
+                                  }
+                                  className={`w-5 h-5 rounded-full text-[9px] font-extrabold flex items-center justify-center transition-colors ${
+                                    myEatProg.meals[m.id]
+                                      ? 'bg-[#5B7A56] text-white'
+                                      : m.optional
+                                      ? 'bg-white/60 border border-dashed border-[#DFC76C] text-[#7A6017]'
+                                      : 'bg-white/75 text-[#7A8A76]'
+                                  }`}
+                                >
+                                  {m.short}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {habit.id === 'steps' && activeLog.recoveryMode && (
+                            <span className="inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white/80 text-[#2B4764]">
+                              -25% Refugio 🛡️
+                            </span>
+                          )}
+
+                          {weekProg.isFlexibleRest && !done && (
+                            <p className="text-[10px] font-semibold text-[#5B7A56] mt-0.5">
+                              {weekProg.weeklyGoalMet
+                                ? 'Meta semanal cumplida ✓'
+                                : 'Descanso sin penalizar'}
+                            </p>
+                          )}
+
+                          {partnerProfile && (
+                            <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/80 text-[#1F201D]">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  habit.id === 'eat'
+                                    ? partnerEatProg.count > 0
+                                      ? 'bg-[#4E8048]'
+                                      : 'bg-[#B9B2A6]'
+                                    : partnerDone
+                                    ? 'bg-[#4E8048]'
+                                    : 'bg-[#B9B2A6]'
+                                }`}
+                              />
+                              {partnerProfile.firstName}:{' '}
+                              {habit.id === 'eat'
+                                ? `${partnerEatProg.count}/${partnerEatProg.total}`
+                                : partnerDone
+                                ? 'hecho'
+                                : 'pendiente'}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  }
+
+                  // Hábitos binarios todo-o-nada (Deporte, Límite de pantalla) con Swipe iOS
                   return (
-                    <button
+                    <SwipeableBinaryCard
                       key={habit.id}
-                      onClick={() => setActiveModal(habit.id)}
-                      className="text-left rounded-[26px] p-4 flex flex-col justify-between min-h-[154px] active:scale-[0.98] transition-transform relative overflow-hidden"
-                      style={{ backgroundColor: habit.bg }}
+                      done={done}
+                      bg={habit.bg}
+                      onSwipeComplete={() => handleSwipeCompleteBinary(habit.id)}
+                      onTap={() => setActiveModal(habit.id)}
                     >
                       <div className="flex items-center justify-between w-full">
                         <div className="w-9 h-9 rounded-2xl bg-white/65 flex items-center justify-center">
@@ -2391,7 +3135,7 @@ export default function App() {
                             {done ? (
                               <Check className="w-3.5 h-3.5" />
                             ) : (
-                              <ArrowUpRight className="w-3.5 h-3.5" />
+                              <ChevronRight className="w-3.5 h-3.5" />
                             )}
                           </div>
                         </div>
@@ -2405,38 +3149,6 @@ export default function App() {
                           {getCoreStatusText(habit.id)}
                         </p>
 
-                        {habit.id === 'eat' && (
-                          <div className="flex items-center gap-1 mt-1.5">
-                            {MEAL_SLOTS.map((m) => (
-                              <span
-                                key={m.id}
-                                title={m.optional ? `${m.label} (opcional)` : m.label}
-                                className={`w-5 h-5 rounded-full text-[9px] font-extrabold flex items-center justify-center transition-colors ${
-                                  myEatProg.meals[m.id]
-                                    ? 'bg-[#5B7A56] text-white'
-                                    : m.optional
-                                    ? 'bg-white/35 border border-dashed border-[#8EA38A] text-[#7A8A76]'
-                                    : 'bg-white/65 text-[#7A8A76]'
-                                }`}
-                              >
-                                {m.short}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {habit.id === 'steps' && activeLog.recoveryMode && (
-                          <span className="inline-block mt-1 mr-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white/75 text-[#3D6A37]">
-                            -25% suave 🌿
-                          </span>
-                        )}
-
-                        {habit.id === 'steps' && myActiveFineSteps > 0 && (
-                          <span className="inline-block mt-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FCE8E6] text-[#9E2A2B]">
-                            +{myActiveFineSteps.toLocaleString('es-ES')} multa 🚩
-                          </span>
-                        )}
-
                         {weekProg.isFlexibleRest && !done && (
                           <p className="text-[10px] font-semibold text-[#5B7A56] mt-0.5">
                             {weekProg.weeklyGoalMet
@@ -2449,28 +3161,19 @@ export default function App() {
                           <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/65 text-[#1F201D]">
                             <span
                               className={`w-1.5 h-1.5 rounded-full ${
-                                habit.id === 'eat'
-                                  ? partnerEatProg.count > 0
-                                    ? 'bg-[#4E8048]'
-                                    : 'bg-[#B9B2A6]'
-                                  : partnerDone
-                                  ? 'bg-[#4E8048]'
-                                  : 'bg-[#B9B2A6]'
+                                partnerDone ? 'bg-[#4E8048]' : 'bg-[#B9B2A6]'
                               }`}
                             />
                             {partnerProfile.firstName}:{' '}
-                            {habit.id === 'eat'
-                              ? `${partnerEatProg.count}/${partnerEatProg.total}`
-                              : partnerDone
-                              ? 'hecho'
-                              : 'pendiente'}
+                            {partnerDone ? 'hecho' : 'pendiente'}
                           </div>
                         )}
                       </div>
-                    </button>
+                    </SwipeableBinaryCard>
                   );
                 })}
 
+                {/* Hábitos personalizados binarios con Swipe iOS */}
                 {myCustomHabits.map((habit) => {
                   const done = isHabitDone(habit.id, activeLog, myGoals);
                   const partnerDone =
@@ -2487,13 +3190,12 @@ export default function App() {
                   );
 
                   return (
-                    <div
+                    <SwipeableBinaryCard
                       key={habit.id}
-                      onClick={() => handleToggleCustomHabit(habit)}
-                      role="button"
-                      tabIndex={0}
-                      className="text-left rounded-[26px] p-4 flex flex-col justify-between min-h-[154px] active:scale-[0.98] transition-transform cursor-pointer"
-                      style={{ backgroundColor: habit.bg || '#F6E6A8' }}
+                      done={done}
+                      bg={habit.bg || '#F6E6A8'}
+                      onSwipeComplete={() => handleToggleCustomHabit(habit, true)}
+                      onTap={() => handleToggleCustomHabit(habit)}
                     >
                       <div className="flex items-center justify-between w-full">
                         <div className="flex items-center gap-1">
@@ -2508,6 +3210,8 @@ export default function App() {
                         </div>
                         <div className="flex items-center gap-1">
                           <button
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
                             onClick={(e) => handleDeleteCustomHabit(habit, e)}
                             className="w-7 h-7 rounded-full bg-white/50 flex items-center justify-center text-[#6F6A61]"
                             aria-label="Eliminar hábito"
@@ -2521,7 +3225,11 @@ export default function App() {
                                 : 'bg-white/65 text-[#1F201D]'
                             }`}
                           >
-                            <Check className="w-3.5 h-3.5" />
+                            {done ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            )}
                           </div>
                         </div>
                       </div>
@@ -2552,7 +3260,7 @@ export default function App() {
                           </div>
                         )}
                       </div>
-                    </div>
+                    </SwipeableBinaryCard>
                   );
                 })}
               </div>
@@ -2567,20 +3275,20 @@ export default function App() {
 
               <div className="space-y-1.5 leading-relaxed">
                 <p>
-                  <strong className="text-[#1F201D]">📊 Proporcional (suma según tu % hasta 1,0):</strong>{' '}
-                  <strong>Comer bien</strong> (3 comidas principales = 100%, merienda opcional),{' '}
-                  <strong>Pasos</strong> (porcentaje sobre tu meta diaria) y{' '}
+                  <strong className="text-[#1F201D]">📊 Vasos medidores proporcionales (hasta 1,0):</strong>{' '}
+                  <strong>Comer bien</strong> (3 comidas principales = 100%, merienda satélite opcional),{' '}
+                  <strong>Pasos</strong> (porcentaje sobre tu meta diaria + tramo extra si hay multa) y{' '}
                   <strong>Horario de sueño</strong> (porcentaje sobre tus horas objetivo, o 100% si haces check-in antes de tu hora).
                 </p>
                 <p>
-                  <strong className="text-[#1F201D]">✓ Todo o nada (1,0 al completar):</strong>{' '}
+                  <strong className="text-[#1F201D]">👉 Desliza → o toca (todo o nada · 1,0):</strong>{' '}
                   <strong>Deporte</strong>, <strong>Límite de pantalla</strong> y{' '}
                   <strong>hábitos personalizados</strong>. Si configuras menos de 7 días/semana, tus días de descanso no penalizan.
                 </p>
                 <p>
-                  <strong className="text-[#1F201D]">✨ Extras y protección:</strong>{' '}
-                  <strong>+0,5</strong> si ambos os acostáis en hora · <strong>+0,5</strong> por reparación positiva ·{' '}
-                  <strong>+1,0</strong> por reto flash 24h · <em>Día libre</em> y <em>Modo pausa</em> protegen la media.
+                  <strong className="text-[#1F201D]">✨ Sintonía, extras y refugio:</strong>{' '}
+                  <strong>+0,5</strong> sueño sincronizado · <strong>+0,5</strong> reparación positiva ·{' '}
+                  <strong>+1,0</strong> reto flash 24h · <em>Día libre</em> y <em>Refugio</em> protegen la media.
                 </p>
               </div>
             </div>
@@ -2618,12 +3326,25 @@ export default function App() {
             notifications={notifications}
             allSlips={allSlips}
             proofs={proofs}
+            flashChallenges={flashChallenges}
+            repairs={repairs}
+            rewardVouchers={couple?.rewardVouchers || []}
             myUid={user.uid}
+            partnerUid={partnerUid}
+            myName={myProfile?.firstName || 'Tú'}
             partnerName={partnerProfile?.firstName || 'tu pareja'}
+            myTodayLog={myLogs[todayKey] || {}}
+            partnerTodayLog={partnerLogs[todayKey] || {}}
+            myGoals={myGoals}
+            partnerGoals={partnerGoals}
             onToggleReaction={handleToggleReaction}
             onResolveSlip={handleResolveSlip}
+            onConfirmRepair={handleConfirmRepair}
             onCancelOwnSlip={handleCancelOwnSlip}
             onOpenRepair={handleOpenRepairModal}
+            onScratchFlashChallenge={handleScratchFlashChallenge}
+            onToggleVoucherRedeemed={handleToggleVoucherRedeemed}
+            onUpdateVoucherTitle={handleUpdateVoucherTitle}
             onOpenPhoto={setViewerProof}
           />
         )}
@@ -2633,6 +3354,7 @@ export default function App() {
             myProfile={myProfile}
             partnerProfile={partnerProfile}
             myCustomHabits={myCustomHabits}
+            rewardVouchers={couple?.rewardVouchers || []}
             shortcutToken={myProfile?.shortcutToken || ''}
             currentWeekId={currentWeekId}
             todayKey={todayKey}
@@ -2641,6 +3363,8 @@ export default function App() {
             onLinkPartner={handleLinkPartner}
             onSaveGoals={handleSaveGoals}
             onLockWeeklyGoals={handleLockWeeklyGoals}
+            onToggleVoucherRedeemed={handleToggleVoucherRedeemed}
+            onUpdateVoucherTitle={handleUpdateVoucherTitle}
             onSaveAvatar={handleSaveAvatar}
             onSavePushSubscription={handleSavePushSubscription}
             onTestPush={handleTestPush}
